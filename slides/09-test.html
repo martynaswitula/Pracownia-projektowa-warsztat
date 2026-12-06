@@ -1,0 +1,128 @@
+<div class="w-full flex flex-col items-center justify-center gap-6 py-2">
+    <h2 class="text-3xl font-black text-cyan-400 tracking-wider uppercase drop-shadow-[0_0_10px_rgba(6,182,212,0.4)] text-center">
+        Testowanie Modelu AI na Żywo 🧪
+    </h2>
+    <p class="text-slate-300 font-mono text-sm max-w-2xl text-center leading-relaxed">
+        Klatki z kamery są przesyłane do serwera i klasyfikowane w czasie rzeczywistym.
+    </p>
+
+    <!-- Czyste wideo bez nakładek (opakowane w cyber-box) -->
+    <div class="relative w-full max-w-xl aspect-video bg-slate-950 border-2 border-cyan-500/40 cyber-box overflow-hidden flex items-center justify-center shadow-[0_0_20px_rgba(6,182,212,0.15)]">
+        <video id="testWebcam" autoplay playsinline muted class="w-full h-full object-cover scale-x-[-1]"></video>
+        <canvas id="analysisCanvas" class="hidden" width="640" height="480"></canvas>
+    </div>
+
+    <!-- Dedykowany panel wyników oparty na Grid (opakowany w cyber-box) -->
+    <div class="w-full max-w-xl bg-slate-950/80 border border-cyan-500/30 p-5 cyber-box shadow-[0_0_15px_rgba(6,182,212,0.1)] grid grid-cols-2 items-center font-mono">
+        <div class="text-left">
+            <div class="text-[10px] uppercase tracking-wider text-cyan-400/80 font-bold mb-1">WYNIK_KLASYFIKACJI_MLP:</div>
+            <div id="predLabel" class="text-xl font-black text-slate-400 truncate uppercase">OCZEKIWANIE...</div>
+        </div>
+        <div class="text-right">
+            <div class="text-[10px] uppercase tracking-wider text-cyan-400/80 font-bold mb-1">PEWNOŚĆ:</div>
+            <div class="text-lg font-mono font-bold text-cyan-300"><strong id="predConfidence">-</strong></div>
+        </div>
+    </div>
+
+    <!-- Status strumienia -->
+    <div class="w-full max-w-xl bg-slate-950/80 border border-cyan-500/30 px-5 py-4 cyber-box flex items-center justify-between font-mono">
+        <span class="text-xs font-semibold text-slate-300 uppercase tracking-wider">STATUS_STRUMIENIA:</span>
+        <span id="inferenceStatus" class="text-[10px] font-mono bg-cyan-950 text-cyan-400 border border-cyan-500/30 px-3 py-1 cyber-button uppercase tracking-wider">
+            INICJALIZOWANIE_KAMERY...
+        </span>
+    </div>
+</div>
+
+<script>
+    (function() {
+        if (window.activeTestInterval) {
+            clearInterval(window.activeTestInterval);
+        }
+
+        const video = document.getElementById("testWebcam");
+        const canvas = document.getElementById("analysisCanvas");
+        const labelEl = document.getElementById("predLabel");
+        const confEl = document.getElementById("predConfidence");
+        const statusEl = document.getElementById("inferenceStatus");
+
+        let mediaStream = null;
+
+        async function initCamera() {
+            try {
+                mediaStream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 } } });
+                if (video) {
+                    video.srcObject = mediaStream;
+                    await video.play(); 
+                    statusEl.innerText = "WYSYŁANIE_KLATEK...";
+                    statusEl.className = "text-[10px] font-mono bg-cyan-950 text-cyan-400 border border-cyan-500/30 px-3 py-1 cyber-button uppercase tracking-wider";
+                }
+            } catch (e) {
+                console.error("Błąd kamery:", e);
+                statusEl.innerText = "BŁĄD_DOSTĘPU_DO_KAMERY!";
+                statusEl.className = "text-[10px] font-mono bg-rose-950/80 text-rose-400 border border-rose-500/40 px-3 py-1 cyber-button uppercase tracking-wider shadow-[0_0_10px_rgba(244,63,94,0.3)]";
+            }
+        }
+
+        async function sendFrame() {
+            // Strażnik DOM: jeśli element wideo zniknął ze strony, zabijamy interwał i zwalniamy kamerę
+            if (!document.getElementById("testWebcam")) {
+                clearInterval(window.activeTestInterval);
+                if (mediaStream) {
+                    mediaStream.getTracks().forEach(track => track.stop());
+                }
+                return;
+            }
+
+            if (!video || !canvas) return;
+            if (video.videoWidth === 0 || video.videoHeight === 0) return;
+
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const imageB64 = canvas.toDataURL("image/jpeg", 0.8);
+
+            try {
+                const res = await fetch("/api/predict", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ image: imageB64 })
+                });
+                
+                const data = await res.json();
+                if (res.ok && data.label) {
+                    if (data.hand_found === false) {
+                        labelEl.innerText = "BRAK_DŁONI_W_KADRZE";
+                        labelEl.className = "text-xl font-black text-amber-400 truncate uppercase";
+                        confEl.innerText = "—";
+
+                        statusEl.innerText = "NIE_WYKRYTO_DŁONI";
+                        statusEl.className = "text-[10px] font-mono bg-amber-950/80 text-amber-400 border border-amber-500/40 px-3 py-1 cyber-button uppercase tracking-wider shadow-[0_0_10px_rgba(245,158,11,0.3)]";
+                    } else {
+                        let rawLabel = data.label.replace(/\s+/g, '_').toUpperCase();
+                        let parts = rawLabel.split('_');
+                        if (parts.length >= 3) {
+                            rawLabel = parts[0] + '_' + parts[1] + ' ' + parts.slice(2).join(' ');
+                        }
+
+                        labelEl.innerText = rawLabel;
+                        confEl.innerText = `${data.confidence}%`;
+                        labelEl.className = rawLabel.includes("LEWA") 
+                            ? "text-xl font-black text-cyan-400 truncate uppercase" 
+                            : "text-xl font-black text-emerald-400 truncate uppercase";
+
+                        statusEl.innerText = "MODEL_AKTYWNY";
+                        statusEl.className = "text-[10px] font-mono bg-emerald-950/90 text-emerald-300 border border-emerald-500/60 px-3 py-1 cyber-button uppercase tracking-wider shadow-[0_0_15px_rgba(16,185,129,0.3)] font-bold";
+                    }
+                } else {
+                    const errText = (data.error || "BŁĄD_MODELU").replace(/\s+/g, '_').toUpperCase();
+                    statusEl.innerText = errText;
+                    statusEl.className = "text-[10px] font-mono bg-rose-950/80 text-rose-400 border border-rose-500/40 px-3 py-1 cyber-button uppercase tracking-wider shadow-[0_0_10px_rgba(244,63,94,0.3)]";
+                }
+            } catch (err) {
+                console.error("Błąd sieciowy:", err);
+            }
+        }
+
+        initCamera();
+        window.activeTestInterval = setInterval(sendFrame, 400);
+    })();
+</script>

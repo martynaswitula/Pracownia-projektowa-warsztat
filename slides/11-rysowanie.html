@@ -1,0 +1,419 @@
+<div class="w-full max-w-6xl flex flex-col items-center gap-4">
+
+    <div class="text-[10px] font-mono text-pink-400/70 uppercase tracking-widest">WARSZTAT 2 // TEST NA ŻYWO</div>
+
+    <!-- ===================== WIDOK PROWADZĄCEGO: podgląd uczestników ===================== -->
+    <div id="sketchAdminView" class="hidden w-full flex flex-col items-center gap-4">
+        <h2 class="text-2xl md:text-3xl font-black text-cyan-400 tracking-wider uppercase drop-shadow-[0_0_10px_rgba(6,182,212,0.4)]">
+            Podgląd uczestników
+        </h2>
+
+        <div class="w-full flex flex-wrap items-center justify-center gap-3 font-mono text-xs">
+            <span class="px-3 h-9 inline-flex items-center border border-cyan-500/30 bg-cyan-950/60 text-cyan-300">
+                NARYSOWAŁO: <strong id="sketchCounter" class="ml-1 text-white">0 / 0</strong>
+            </span>
+            <button id="sketchAllRecognizeBtn" class="h-9 px-4 bg-cyan-950/80 hover:bg-cyan-900 text-cyan-300 border border-cyan-500/50 font-bold tracking-wider transition active:scale-95 cursor-pointer">ROZPOZNAJ WSZYSTKIM</button>
+            <button id="sketchAllClearBtn" class="h-9 px-4 bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-600 font-bold tracking-wider transition active:scale-95 cursor-pointer">WYCZYŚĆ WSZYSTKIM</button>
+            <button id="sketchOwnToggleBtn" class="h-9 px-4 bg-pink-950/60 hover:bg-pink-900/60 text-pink-300 border border-pink-500/40 font-bold tracking-wider transition active:scale-95 cursor-pointer">MOJA KARTKA (POKAZ)</button>
+        </div>
+
+        <div id="sketchGrid" class="w-full grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-3"></div>
+        <div id="sketchGridEmpty" class="text-slate-500 font-mono text-xs uppercase tracking-widest">Czekam, aż uczestnicy otworzą kartkę&hellip;</div>
+    </div>
+
+    <!-- ===================== KARTKA DO RYSOWANIA (uczestnik; prowadzący po przełączeniu) ===================== -->
+    <div id="sketchUserView" class="w-full flex flex-col items-center gap-2">
+        <h2 class="text-2xl md:text-3xl font-black text-cyan-400 tracking-wider uppercase drop-shadow-[0_0_10px_rgba(6,182,212,0.4)]">
+            Narysuj coś!
+        </h2>
+
+        <div id="sketchBox" class="flex flex-col items-stretch gap-3" style="width:min(100%, max(300px, calc((100vh - 390px) * 4 / 3)));">
+            <canvas id="sketchCanvas" width="800" height="600"
+                    class="w-full bg-white border-2 border-cyan-500/60 shadow-[0_0_25px_rgba(34,211,238,0.25)] cursor-crosshair"
+                    style="touch-action:none; aspect-ratio:4/3; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;"></canvas>
+
+            <!-- dwa przyciski -->
+            <div class="flex items-stretch gap-3">
+                <button id="sketchClearBtn" title="Zetrzyj wszystko i zacznij od nowa"
+                        class="flex-1 h-14 inline-flex items-center justify-center gap-3 bg-pink-950/70 hover:bg-pink-900/70 text-pink-200 border border-pink-500/50 font-mono font-bold text-sm md:text-base tracking-wider transition active:scale-95 cursor-pointer cyber-button">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0">
+                        <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/>
+                        <path d="M22 21H7"/>
+                        <path d="m5 11 9 9"/>
+                    </svg>
+                    WYCZYŚĆ
+                </button>
+                <button id="sketchCheckBtn" title="Sprawdź, co narysowałeś"
+                        class="flex-1 h-14 inline-flex items-center justify-center gap-3 bg-cyan-950/80 hover:bg-cyan-900 text-cyan-200 border border-cyan-500/60 font-mono font-bold text-sm md:text-base tracking-wider transition active:scale-95 cursor-pointer shadow-[0_0_15px_rgba(34,211,238,0.3)] cyber-button">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0">
+                        <path d="M12 8V4H8"/>
+                        <rect width="16" height="12" x="4" y="8" rx="2"/>
+                        <path d="M2 14h2"/>
+                        <path d="M20 14h2"/>
+                        <path d="M15 13v2"/>
+                        <path d="M9 13v2"/>
+                    </svg>
+                    ROZPOZNAJ
+                </button>
+            </div>
+
+            <!-- wynik pod przyciskami -->
+            <div class="bg-slate-900/80 border border-cyan-500/40 cyber-box px-4 py-3 text-center flex flex-col items-center gap-1">
+                <div id="sketchCaption" class="text-xs font-mono text-cyan-500/70 uppercase tracking-widest">Wynik</div>
+                <div class="flex flex-wrap items-baseline justify-center gap-x-4 gap-y-0">
+                    <div id="sketchGuess" class="text-2xl md:text-4xl font-black text-slate-400 break-words">Narysuj coś na kartce!</div>
+                    <div id="sketchPct" class="text-2xl md:text-4xl font-black text-pink-400 tabular-nums"></div>
+                </div>
+                <div class="w-full h-2 bg-slate-800 mt-1"><div id="sketchBar" class="h-2 bg-cyan-400 transition-all duration-500" style="width:0%"></div></div>
+            </div>
+        </div>
+
+        <details class="w-full max-w-3xl text-center">
+            <summary class="cursor-pointer text-cyan-400 font-mono text-xs uppercase tracking-widest hover:text-cyan-300">
+                Co robot potrafi rozpoznać? (pokaż listę)
+            </summary>
+            <div id="sketchLabelList" class="mt-3 text-slate-300 text-xs leading-relaxed font-mono text-center">Ładowanie listy&hellip;</div>
+        </details>
+    </div>
+</div>
+
+<script>
+(function () {
+    // Całość w funkcji, bo slajd może być ładowany wielokrotnie (powrót do kroku)
+    const canvas = document.getElementById("sketchCanvas");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const guessEl = document.getElementById("sketchGuess");
+    const captionEl = document.getElementById("sketchCaption");
+    const pctEl = document.getElementById("sketchPct");
+    const barEl = document.getElementById("sketchBar");
+    const userView = document.getElementById("sketchUserView");
+    const adminView = document.getElementById("sketchAdminView");
+
+    // Panel prowadzącego działa pod adresem /admin
+    const IS_ADMIN = window.location.pathname.replace(/\/+$/, "") === "/admin";
+
+    // Jedna grubość kreski (px na kartce 800x600). Serwer sam mierzy grubość z obrazka.
+    const LINE_WIDTH = 7;
+
+    let drawing = false;
+    let hasInk = false;
+    let lastTop = null;            // ostatni wynik rozpoznania (do podglądu u prowadzącego)
+    let debounceTimer = null;
+    let liveTimer = null;
+    let requestId = 0;
+
+    // ---------- komunikacja z serwerem (WebSocket jest globalny: user.html / admin.html) ----------
+    function wsReady() { return typeof ws !== "undefined" && ws && ws.readyState === 1; }
+    function wsSend(obj) { if (wsReady()) ws.send(JSON.stringify(obj)); }
+
+    function thumbnail() {
+        if (!hasInk) return null;
+        const c = document.createElement("canvas");
+        c.width = 320; c.height = 240;
+        c.getContext("2d").drawImage(canvas, 0, 0, 320, 240);
+        return c.toDataURL("image/jpeg", 0.6);
+    }
+
+    // status: empty | drawing | idle (narysowane, niesprawdzone) | done (rozpoznane)
+    function reportState(status) {
+        if (IS_ADMIN) return;
+        wsSend({ action: "SKETCH_STATE", status: status, image: thumbnail(), top: status === "done" ? lastTop : [] });
+    }
+
+    // ---------- rysowanie ----------
+    function resetCanvas() {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = "#000000";
+        ctx.lineWidth = LINE_WIDTH;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        hasInk = false;
+        lastTop = null;
+    }
+
+    function pos(e) {
+        const r = canvas.getBoundingClientRect();
+        return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
+    }
+
+    canvas.addEventListener("pointerdown", function (e) {
+        e.preventDefault();
+        canvas.setPointerCapture(e.pointerId);
+        clearTimeout(debounceTimer);
+        drawing = true;
+        ctx.lineWidth = LINE_WIDTH;
+        const p = pos(e);
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x + 0.1, p.y); // kropka po samym kliknięciu
+        ctx.stroke();
+        hasInk = true;
+        // prowadzący widzi, że ktoś rysuje (podgląd odświeżany co 1,5 s w trakcie rysowania)
+        reportState("drawing");
+        clearInterval(liveTimer);
+        liveTimer = setInterval(function () { if (drawing) reportState("drawing"); }, 1500);
+    });
+
+    canvas.addEventListener("pointermove", function (e) {
+        if (!drawing) return;
+        const p = pos(e);
+        ctx.lineTo(p.x, p.y);
+        ctx.stroke();
+    });
+
+    function endStroke() {
+        if (!drawing) return;
+        drawing = false;
+        clearInterval(liveTimer);
+        saveBackup();
+        reportState("idle");
+        // automatyczne rozpoznawanie 1,5 s po zakończeniu kreski
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(recognize, 1500);
+    }
+    canvas.addEventListener("pointerup", endStroke);
+    canvas.addEventListener("pointercancel", endStroke);
+
+    // ---------- rozpoznawanie ----------
+    function showMessage(text, thinking) {
+        captionEl.textContent = "Wynik";
+        guessEl.textContent = text;
+        guessEl.className = "text-2xl md:text-4xl font-black break-words " + (thinking ? "text-cyan-300 animate-pulse" : "text-slate-400");
+        pctEl.textContent = "";
+        barEl.style.width = "0%";
+    }
+
+    function render(top) {
+        const best = top[0];
+        const pct = Math.round(best.confidence);
+        const name = best.label.charAt(0).toUpperCase() + best.label.slice(1);
+        let caption, color, bar;
+        if (best.confidence >= 60) { caption = "Myślę, że to:"; color = "text-white"; bar = "bg-emerald-400"; }
+        else if (best.confidence >= 30) { caption = "Hmm… może to:"; color = "text-amber-200"; bar = "bg-amber-400"; }
+        else { caption = "Nie jestem pewien… może:"; color = "text-slate-200"; bar = "bg-slate-400"; }
+        captionEl.textContent = caption;
+        guessEl.textContent = name;
+        guessEl.className = "text-2xl md:text-4xl font-black break-words " + color;
+        pctEl.textContent = pct + "%";
+        barEl.className = "h-2 transition-all duration-500 " + bar;
+        barEl.style.width = Math.max(2, Math.min(100, pct)) + "%";
+    }
+
+    async function recognize() {
+        if (!canvas.isConnected) return;          // slajd już zniknął
+        if (!hasInk) { showMessage("Narysuj coś na kartce!"); return; }
+
+        const myId = ++requestId;
+        showMessage("Myślę…", true);
+        try {
+            const res = await fetch("/api/sketch_predict", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ image: canvas.toDataURL("image/png") })
+            });
+            const data = await res.json();
+            if (myId !== requestId) return;       // przyszła nowsza prośba
+
+            if (data.loading) {
+                showMessage("Robot się jeszcze budzi… zaraz spróbuję ponownie");
+                clearTimeout(debounceTimer);
+                debounceTimer = setTimeout(recognize, 3000);
+            } else if (data.error) {
+                showMessage("Błąd: " + data.error);
+            } else if (data.empty) {
+                showMessage("Narysuj coś większego!");
+            } else {
+                lastTop = data.top.map(function (t) { return { label: t.label, confidence: t.confidence }; });
+                render(data.top);
+                reportState("done");
+            }
+        } catch (err) {
+            if (myId === requestId) showMessage("Nie ma połączenia z serwerem.");
+        }
+    }
+
+    // Kopia zapasowa rysunku: slajd jest przeładowywany przy każdej zmianie stanu warsztatu
+    // (pauza prowadzącego, zerwane i wznowione połączenie), a strona zostaje - więc rysunek
+    // trzymamy w zmiennej globalnej i odtwarzamy po załadowaniu slajdu.
+    function saveBackup() {
+        if (IS_ADMIN) return;
+        try { window.__sketchBackup = hasInk ? { png: canvas.toDataURL("image/png") } : null; } catch (e) {}
+    }
+
+    function clearSheet() {
+        clearTimeout(debounceTimer);
+        clearInterval(liveTimer);
+        requestId++;
+        window.__sketchBackup = null;
+        resetCanvas();
+        showMessage("Narysuj coś na kartce!");
+        reportState("empty");
+    }
+
+    document.getElementById("sketchClearBtn").addEventListener("click", clearSheet);
+    document.getElementById("sketchCheckBtn").addEventListener("click", function () {
+        clearTimeout(debounceTimer);
+        recognize();
+    });
+
+    // Lista klas, które zna model (po polsku)
+    fetch("/api/sketch_labels").then(function (r) { return r.json(); }).then(function (d) {
+        const el = document.getElementById("sketchLabelList");
+        if (el) el.textContent = (d.labels || []).join(" · ");
+    }).catch(function () {});
+
+    // ---------- PODGLĄD UCZESTNIKÓW (panel prowadzącego) ----------
+    const grid = document.getElementById("sketchGrid");
+    const gridEmpty = document.getElementById("sketchGridEmpty");
+    const cards = {};      // nick -> {el, img, status, ...}
+    const state = {};      // nick -> ostatni stan
+
+    function statusInfo(s) {
+        const top = (s.top && s.top[0]) || null;
+        if (s.status === "drawing") return { text: "rysuje…", cls: "text-pink-400 animate-pulse", border: "border-pink-500/60" };
+        if (s.status === "idle") return { text: "narysowano (niesprawdzone)", cls: "text-amber-300", border: "border-amber-500/50" };
+        if (s.status === "done" && top) {
+            const sure = top.confidence >= 50;
+            return { text: top.label + " " + top.confidence + "%", cls: sure ? "text-emerald-300" : "text-amber-300", border: sure ? "border-emerald-500/60" : "border-amber-500/50" };
+        }
+        return { text: "czeka na rysunek", cls: "text-slate-500", border: "border-slate-700" };
+    }
+
+    function command(user, cmd) { wsSend({ action: "SKETCH_CMD", user: user, cmd: cmd }); }
+
+    function openModal(user) {
+        const s = state[user] || {};
+        const overlay = document.createElement("div");
+        overlay.className = "fixed inset-0 bg-black/85 z-[60] flex flex-col items-center justify-center gap-3 cursor-pointer p-6";
+        const title = document.createElement("div");
+        title.className = "text-cyan-300 font-mono text-lg font-bold";
+        title.textContent = user + " — " + statusInfo(s).text;
+        const img = document.createElement("img");
+        img.className = "bg-white border-2 border-cyan-500/60 max-h-[75vh] max-w-full";
+        img.src = s.image || "";
+        overlay.appendChild(title);
+        overlay.appendChild(img);
+        overlay.addEventListener("click", function () { overlay.remove(); });
+        document.body.appendChild(overlay);
+    }
+
+    function makeCard(user) {
+        const el = document.createElement("div");
+        el.className = "bg-slate-900/80 border p-2 flex flex-col gap-1 text-left";
+        const nameEl = document.createElement("div");
+        nameEl.className = "font-mono text-xs text-cyan-300 font-bold truncate";
+        nameEl.textContent = user;
+        const img = document.createElement("img");
+        img.className = "w-full bg-white cursor-zoom-in";
+        img.style.aspectRatio = "4/3";
+        img.style.objectFit = "contain";
+        img.alt = "";
+        img.addEventListener("click", function () { openModal(user); });
+        const st = document.createElement("div");
+        st.className = "font-mono text-[11px] truncate";
+        const btns = document.createElement("div");
+        btns.className = "flex gap-1";
+        [["ROZPOZNAJ", "recognize", "text-cyan-300 border-cyan-500/40 bg-cyan-950/60"], ["WYCZYŚĆ", "clear", "text-slate-300 border-slate-600 bg-slate-900"]].forEach(function (b) {
+            const btn = document.createElement("button");
+            btn.className = "flex-1 h-6 border font-mono text-[10px] font-bold cursor-pointer active:scale-95 " + b[2];
+            btn.textContent = b[0];
+            btn.addEventListener("click", function () { command(user, b[1]); });
+            btns.appendChild(btn);
+        });
+        el.appendChild(nameEl); el.appendChild(img); el.appendChild(st); el.appendChild(btns);
+        grid.appendChild(el);
+        cards[user] = { el: el, img: img, st: st };
+    }
+
+    function paintCard(user) {
+        const s = state[user];
+        if (!s) return;
+        if (!cards[user]) makeCard(user);
+        const c = cards[user], info = statusInfo(s);
+        c.el.className = "bg-slate-900/80 border p-2 flex flex-col gap-1 text-left " + info.border;
+        c.st.className = "font-mono text-[11px] truncate " + info.cls;
+        c.st.textContent = info.text;
+        // pusty (przezroczysty) obrazek zamiast ikony "uszkodzony obrazek", gdy kartka jest pusta
+        c.img.src = s.image || "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    }
+
+    function paintCounter() {
+        const names = Object.keys(state);
+        const drawn = names.filter(function (n) { return state[n].status !== "empty"; }).length;
+        document.getElementById("sketchCounter").textContent = drawn + " / " + names.length;
+        gridEmpty.classList.toggle("hidden", names.length > 0);
+    }
+
+    function removeCard(user) {
+        if (cards[user]) { cards[user].el.remove(); delete cards[user]; }
+        delete state[user];
+    }
+
+    if (IS_ADMIN) {
+        userView.classList.add("hidden");
+        adminView.classList.remove("hidden");
+        document.getElementById("sketchAllRecognizeBtn").addEventListener("click", function () { command("*", "recognize"); });
+        document.getElementById("sketchAllClearBtn").addEventListener("click", function () { command("*", "clear"); });
+        document.getElementById("sketchOwnToggleBtn").addEventListener("click", function () {
+            // pokaż kartkę prowadzącego (do pokazu), ukryj podgląd uczestników
+            userView.classList.remove("hidden");
+            adminView.classList.add("hidden");
+            // przycisk powrotu pojawia się na kartce prowadzącego
+            if (!document.getElementById("sketchBackBtn")) {
+                const back = document.createElement("button");
+                back.id = "sketchBackBtn";
+                back.textContent = "◀ PODGLĄD UCZESTNIKÓW";
+                back.className = "h-9 px-4 bg-pink-950/60 hover:bg-pink-900/60 text-pink-300 border border-pink-500/40 font-mono text-xs font-bold tracking-wider cursor-pointer";
+                back.addEventListener("click", function () { userView.classList.add("hidden"); adminView.classList.remove("hidden"); });
+                userView.insertBefore(back, userView.firstChild);
+            }
+        });
+        // poproś serwer o aktualny stan kartek
+        wsSend({ action: "GET_SKETCHES" });
+    }
+
+    // Wiadomości z serwera, które obsługuje ten slajd (wołane z user.html / admin.html)
+    window.handleSlideWebSocket = function (data) {
+        if (!canvas.isConnected) return;
+        if (IS_ADMIN) {
+            if (data.type === "SKETCH_SNAPSHOT") {
+                Object.keys(cards).forEach(removeCard);
+                Object.keys(data.sketches || {}).forEach(function (u) { state[u] = data.sketches[u]; });
+                (data.users || []).forEach(function (u) { if (!state[u]) state[u] = { status: "empty", image: null, top: [] }; });
+                Object.keys(state).forEach(paintCard);
+                paintCounter();
+            } else if (data.type === "SKETCH_UPDATE") {
+                state[data.user] = { status: data.status, image: data.image, top: data.top };
+                paintCard(data.user);
+                paintCounter();
+            } else if (data.type === "SKETCH_ROSTER") {
+                const here = {};
+                (data.users || []).forEach(function (u) { here[u] = true; });
+                Object.keys(state).forEach(function (u) { if (!here[u]) removeCard(u); });
+                paintCounter();
+            }
+        } else if (data.type === "SKETCH_CMD") {
+            if (data.cmd === "clear") clearSheet();
+            else if (data.cmd === "recognize") { clearTimeout(debounceTimer); recognize(); }
+        }
+    };
+
+    resetCanvas();
+    const backup = (!IS_ADMIN && window.__sketchBackup) || null;
+    if (backup) {
+        const im = new Image();
+        im.onload = function () {
+            if (!canvas.isConnected) return;
+            ctx.drawImage(im, 0, 0);
+            hasInk = true;
+            reportState("idle");
+            debounceTimer = setTimeout(recognize, 600);   // odtwórz też wynik rozpoznania
+        };
+        im.src = backup.png;
+    } else {
+        reportState("empty");   // uczestnik pojawia się u prowadzącego od razu po otwarciu kartki
+    }
+})();
+</script>

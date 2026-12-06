@@ -1,0 +1,635 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Warsztat AI - Panel Prowadzącego</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2322d3ee' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><rect x='4' y='4' width='16' height='16' rx='2'/><path d='M9 15v-3a2 2 0 0 1 4 0v3'/><path d='M9 13h4'/><path d='M15 9v6'/><path d='M9 2v2'/><path d='M15 2v2'/><path d='M9 20v2'/><path d='M15 20v2'/><path d='M2 9h2'/><path d='M2 15h2'/><path d='M20 9h2'/><path d='M20 15h2'/></svg>">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Styl cyberpunkowego tła i siatki technicznej */
+        body {
+            background-color: #07070c;
+            background-image: 
+                radial-gradient(rgba(6, 182, 212, 0.08) 1px, transparent 1px),
+                linear-gradient(to right, rgba(236, 72, 153, 0.03) 1px, transparent 1px);
+            background-size: 24px 24px, 48px 48px;
+        }
+        
+        /* Efekt ciętych rogów w stylu sci-fi / cyberpunk */
+        .cyber-box {
+            clip-path: polygon(
+                0 15px, 15px 0, 
+                calc(100% - 15px) 0, 100% 15px, 
+                100% calc(100% - 15px), calc(100% - 15px) 100%, 
+                15px 100%, 0 calc(100% - 15px)
+            );
+        }
+
+        .cyber-button {
+            clip-path: polygon(0 8px, 8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+        }
+
+        /* Płynne pulsowanie tła wskaźnika statusu */
+        @keyframes statusPulse {
+            0%, 100% {
+                background-color: rgba(8, 47, 73, 0.35);
+            }
+            50% {
+                background-color: rgba(8, 47, 73, 0.6);
+            }
+        }
+
+        .animate-status-pulse {
+            animation: statusPulse 2s infinite ease-in-out;
+        }
+    </style>
+</head>
+<body class="text-slate-100 min-h-screen flex flex-col justify-between pb-24 relative overflow-x-hidden selection:bg-cyan-500 selection:text-black">
+
+    <!-- Ukryty odtwarzacz audio dla administratora -->
+    <audio id="adminAudio" preload="auto"></audio>
+
+    <!-- Globalny indykator stanu połączenia w lewym górnym rogu -->
+    <div class="fixed top-4 left-4 z-50">
+        <span id="connectionStatus" class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-none text-xs font-mono uppercase tracking-widest bg-emerald-950/85 text-emerald-400 border border-emerald-500/40 shadow-[0_0_15px_rgba(16,185,129,0.25)] backdrop-blur-md cyber-button transition-all duration-300">
+            <span id="statusDot" class="w-2 h-2 bg-emerald-400 rounded-full animate-pulse"></span>
+            <span id="statusText">NET_CONNECTED</span>
+        </span>
+    </div>
+
+    <!-- POWIĘKSZONY OBSZAR SLAJDU -->
+    <main class="max-w-7xl w-full mx-auto p-6 flex-1 flex flex-col items-center justify-center text-center z-10">
+        <div class="w-full max-w-6xl min-h-[480px] bg-slate-950/90 backdrop-blur-xl border-2 border-cyan-500/40 p-10 shadow-[0_0_40px_rgba(6,182,212,0.15)] flex flex-col items-center justify-center gap-6 relative cyber-box">
+            
+            <div class="absolute top-2 left-2 text-[9px] font-mono text-cyan-500/50">SEC_ID: 0x992B</div>
+            <div class="absolute top-2 right-2 text-[9px] font-mono text-pink-500/50">AI_CORE: ACTIVE</div>
+
+            <div id="dynamicContentArea" class="w-full flex flex-col items-center justify-center gap-6">
+                <p class="text-slate-400 font-mono">Proszę czekać, inicjalizacja systemu...</p>
+            </div>
+        </div>
+    </main>
+
+    <!-- FUTURYSTYCZNA STOPKA STERUJĄCA -->
+    <footer class="fixed bottom-0 inset-x-0 bg-black/95 backdrop-blur-md border-t-2 border-cyan-500/40 px-4 py-3 shadow-[0_-10px_30px_rgba(0,0,0,0.9)] z-50">
+        <div class="w-full grid grid-cols-3 items-center">
+            
+            <div class="flex items-center gap-3 justify-start">
+                <div class="relative group">
+                    <span class="inline-flex items-center h-9 px-3 text-xs font-mono text-cyan-300 bg-cyan-950/60 border border-cyan-500/30 cyber-button cursor-pointer hover:bg-cyan-900/60 transition whitespace-nowrap">
+                        <span class="w-2 h-2 mr-2 bg-cyan-400 rounded-full animate-pulse"></span>
+                        USER_NODES: <strong id="count" class="ml-1 text-white font-mono">0</strong>
+                    </span>
+
+                    <div class="absolute bottom-full left-0 mb-3 w-64 bg-slate-950 border border-cyan-500/40 cyber-box shadow-[0_0_20px_rgba(6,182,212,0.2)] p-4 hidden group-hover:block transition-all duration-200 z-50">
+                        <div class="text-[10px] font-mono uppercase tracking-wider text-cyan-400 mb-2 pb-1 border-b border-cyan-900 flex justify-between items-center">
+                            <span>POŁĄCZENI UCZESTNICY</span>
+                            <span id="tooltipCount" class="text-pink-400 font-mono">0</span>
+                        </div>
+                        <ul id="usersList" class="max-h-96 overflow-y-auto space-y-1 text-xs text-slate-300 font-mono">
+                            <li class="text-slate-500 italic uppercase">BRAK POŁĄCZONYCH UCZESTNIKÓW</li>
+                        </ul>
+                    </div>
+                </div>
+                
+                <button onclick="openQrModal()" class="h-9 px-3 bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 font-mono text-xs border border-cyan-500/30 cyber-button transition active:scale-95 flex items-center gap-1.5 whitespace-nowrap" title="Pokaż kod QR dla uczestników">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0">
+                        <rect width="5" height="5" x="3" y="3" rx="1"/>
+                        <rect width="5" height="5" x="16" y="3" rx="1"/>
+                        <rect width="5" height="5" x="3" y="16" rx="1"/>
+                        <path d="M21 16h-3a2 2 0 0 0-2 2v3"/>
+                        <path d="M21 21v.01"/>
+                        <path d="M12 7v3a2 2 0 0 1-2 2H7"/>
+                        <path d="M3 12h2"/>
+                        <path d="M12 3h.01"/>
+                        <path d="M12 16v.01"/>
+                        <path d="M16 12h1"/>
+                        <path d="M21 12v.01"/>
+                    </svg>
+                    KOD QR
+                </button>
+				
+				<button id="btnVoiceToggle" onclick="toggleAdminVoice()" class="h-9 px-3.5 bg-cyan-950/80 hover:bg-cyan-900 text-cyan-300 font-mono text-xs border border-cyan-500/50 cyber-button transition active:scale-95 flex items-center justify-center whitespace-nowrap shadow-[0_0_15px_rgba(34,211,238,0.2)]" title="Włącz lub wyłącz głos lektora AI">
+                    <!-- Ikona głośnika (domyślnie aktywna: ON) -->
+                    <svg id="voiceIcon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="text-cyan-400">
+                        <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                        <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                        <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                    </svg>
+                </button>
+				
+                <div id="timerBadge" class="h-9 px-3 text-xs font-mono text-cyan-300 border border-cyan-500/30 cyber-button flex items-center justify-center whitespace-nowrap shadow-lg animate-status-pulse">
+                    [ZAPAUZOWANY]
+                </div>
+            </div>
+
+            <div class="flex items-center justify-center gap-2 justify-self-center">
+                <button onclick="resetCourse()" class="h-9 px-3 bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 font-mono text-xs border border-cyan-500/30 cyber-button transition active:scale-95 flex items-center gap-1.5 whitespace-nowrap" title="Wróć na początek kursu">
+                    <img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNSIgaGVpZ2h0PSIxNSIgdmlld0JveD0iMCAwIDI0IDI0IiBmaWxsPSJub25lIiBzdHJva2U9IiMyMmQzZWUiIHN0cm9rZS13aWR0aD0iMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj48cGF0aCBkPSJtMyA5IDktNyA5IDd2MTFhMiAyIDAgMCAxLTIgMkg1YTIgMiAwIDAgMS0yLTJ6Ii8+PHBvbHlsaW5lIHBvaW50cz0iOSAyMiA5IDEyIDE1IDEyIDE1IDIyIi8+PC9zdmc+" class="w-3.5 h-3.5 flex-shrink-0" alt="dom">
+                    OD POCZĄTKU
+                </button>
+                <button onclick="prevStep()" class="h-9 px-4 bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 font-mono text-xs border border-cyan-500/30 cyber-button transition active:scale-95 flex items-center whitespace-nowrap" title="Poprzedni slajd">◀ POPRZEDNI</button>
+                <button onclick="restartStep()" class="h-9 px-3 bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 font-mono border border-cyan-500/30 cyber-button transition active:scale-95 flex items-center justify-center whitespace-nowrap" title="Restartuj bieżący krok">
+                    <span class="text-lg leading-none">⟳</span>
+                </button>
+                <button id="btnPause" onclick="togglePause()" class="h-9 px-4 bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 font-mono text-xs border border-cyan-500/30 cyber-button transition active:scale-95 flex items-center justify-center whitespace-nowrap" title="Uruchom warsztat">▶</button>
+                <button onclick="nextStep()" class="h-9 px-4 bg-cyan-950/60 hover:bg-cyan-900/60 text-cyan-300 font-mono text-xs border border-cyan-500/30 cyber-button transition active:scale-95 flex items-center whitespace-nowrap" title="Następny slajd">NASTĘPNY ▶</button>
+            </div>
+        </div>
+    </footer>
+    
+    <!-- Modal kodu QR -->
+    <div id="qrModal" class="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center hidden font-mono">
+        <div class="bg-slate-950/90 border border-cyan-500/60 p-8 shadow-[0_0_30px_rgba(34,211,238,0.2)] max-w-md w-full text-center relative" style="clip-path: polygon(15px 0, calc(100% - 15px) 0, 100% 15px, 100% calc(100% - 15px), calc(100% - 15px) 100%, 15px 100%, 0 calc(100% - 15px), 0 15px);">
+            <div class="absolute top-3 left-6 right-6 flex justify-between items-center text-[10px] tracking-wider text-cyan-400/70 pointer-events-none">
+                <span>SEC_ID: 0xQR_CODE</span>
+                <span class="text-pink-400">NODE: JOIN</span>
+            </div>
+            <h3 class="text-cyan-300 text-base font-bold tracking-widest mb-6 border-b border-cyan-500/30 pb-3 mt-2">
+                DOŁĄCZ DO WARSZTATU
+            </h3>
+            <div class="bg-white p-4 inline-block mb-6 border border-cyan-500/50 shadow-[0_0_15px_rgba(34,211,238,0.3)]">
+                <img id="qrCodeImage" src="" alt="Kod QR warsztatu" class="w-64 h-64 mx-auto">
+            </div>
+            <div class="mb-6 bg-cyan-950/80 border border-cyan-500/50 p-3 shadow-[0_0_15px_rgba(34,211,238,0.2)]" style="clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);">
+                <p class="text-xs text-pink-400 break-all select-all font-mono" id="qrUrlText"></p>
+            </div>
+            <button onclick="closeQrModal()" class="w-full h-10 bg-cyan-950/80 hover:bg-cyan-900 text-cyan-300 border border-cyan-500/50 font-bold text-xs transition active:scale-95 shadow-[0_0_15px_rgba(34,211,238,0.3)] tracking-wider cursor-pointer" style="clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);">
+                ZAMKNIJ
+            </button>
+        </div>
+    </div>
+    
+    <!-- Modal potwierdzenia resetu kursu -->
+    <div id="resetModal" class="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center hidden font-mono">
+        <div class="bg-slate-950/90 border border-cyan-500/60 p-8 shadow-[0_0_30px_rgba(245,158,11,0.2)] max-w-md w-full text-center relative" style="clip-path: polygon(15px 0, calc(100% - 15px) 0, 100% 15px, 100% calc(100% - 15px), calc(100% - 15px) 100%, 15px 100%, 0 calc(100% - 15px), 0 15px);">
+            <div class="absolute top-3 left-6 right-6 flex justify-between items-center text-[10px] tracking-wider text-amber-400/70 pointer-events-none">
+                <span class="text-cyan-500/50">SEC_ID: 0xRESET</span>
+                <span class="text-pink-400">NODE: WARNING</span>
+            </div>
+            <h3 class="text-amber-400 text-base font-bold tracking-widest mb-4 border-b border-amber-500/30 pb-3 mt-2">
+                RESET KURSU
+            </h3>
+            <div class="mb-6 bg-amber-950/30 border border-amber-500/40 p-4 shadow-[0_0_15px_rgba(245,158,11,0.2)] text-xs text-amber-200/90 leading-relaxed" style="clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);">
+                Czy chcesz wyczyścić również zebrane zdjęcia i wytrenowany model?
+            </div>
+            <div class="flex flex-col gap-3">
+                <button onclick="confirmReset(true)" class="w-full h-10 bg-amber-950/80 hover:bg-amber-900 text-amber-300 border border-amber-500/50 font-bold text-xs transition active:scale-95 shadow-[0_0_15px_rgba(245,158,11,0.3)] tracking-wider cursor-pointer" style="clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);">
+                    WYCZYŚĆ DANE I RESETUJ
+                </button>
+                <button onclick="confirmReset(false)" class="w-full h-10 bg-cyan-950/80 hover:bg-cyan-900 text-cyan-300 border border-cyan-500/50 font-bold text-xs transition active:scale-95 shadow-[0_0_15px_rgba(34,211,238,0.3)] tracking-wider cursor-pointer" style="clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);">
+                    ZACHOWAJ DANE I RESETUJ
+                </button>
+                <button onclick="closeResetModal()" class="w-full h-9 bg-slate-900 hover:bg-slate-800 text-slate-400 border border-slate-700 font-bold text-xs transition active:scale-95 tracking-wider cursor-pointer mt-1" style="clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);">
+                    ANULUJ
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let steps = [];
+        let currentIndex = 0;
+        let isPaused = true;
+        let timerRemaining = 0;
+        let timerDuration = 0;
+        let clientTimerInterval = null;
+        let ws = null;
+        let reconnectTimer = null;
+
+        // Zmienne do obsługi audio administratora
+        const adminAudio = document.getElementById("adminAudio");
+		let audioTimer = null;
+		let lastAudioFile = "";
+		let isAudioMuted = false;
+		
+		adminAudio.muted = false;
+		
+		// Funkcja przełączająca Mute / Unmute
+        function toggleAdminVoice() {
+            isAudioMuted = !isAudioMuted;
+            
+            // Ustawiamy właściwość muted elementu audio w HTML
+            if (adminAudio) {
+                adminAudio.muted = isAudioMuted;
+            }
+
+            const btn = document.getElementById("btnVoiceToggle");
+            const iconSvg = document.getElementById("voiceIcon");
+
+            if (!isAudioMuted) {
+                // Stan: Głośnik aktywny (Unmute)
+                btn.className = "h-9 px-3.5 bg-cyan-950/80 hover:bg-cyan-900 text-cyan-300 font-mono text-xs border border-cyan-500/50 cyber-button transition active:scale-95 flex items-center justify-center whitespace-nowrap shadow-[0_0_15px_rgba(34,211,238,0.2)]";
+                iconSvg.className.baseVal = "text-cyan-400";
+                iconSvg.innerHTML = `
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                    <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+                    <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+                `;
+            } else {
+                // Stan: Wyciszony (Mute) - ikona przekreślonego głośnika
+                btn.className = "h-9 px-3.5 bg-slate-900 hover:bg-slate-800 text-slate-400 font-mono text-xs border border-slate-700 cyber-button transition active:scale-95 flex items-center justify-center whitespace-nowrap";
+                iconSvg.className.baseVal = "text-slate-500";
+                iconSvg.innerHTML = `
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+                    <line x1="23" y1="9" x2="17" y2="15"></line>
+                    <line x1="17" y1="9" x2="23" y2="15"></line>
+                `;
+            }
+        }
+
+        // Całkowite zatrzymanie i reset do początku (np. przy zmianie slajdu lub restarcie kroku)
+        function stopAdminAudio() {
+            if (audioTimer) {
+                clearTimeout(audioTimer);
+                audioTimer = null;
+            }
+            if (adminAudio) {
+                adminAudio.pause();
+                adminAudio.currentTime = 0;
+            }
+        }
+
+        // Zatrzymanie w obecnym miejscu (pauza bez resetowania czasu)
+        function pauseAdminAudio() {
+            if (audioTimer) {
+                clearTimeout(audioTimer);
+                audioTimer = null;
+            }
+            if (adminAudio) {
+                adminAudio.pause();
+            }
+        }
+
+        // Start z 2-sekundowym opóźnieniem (używane przy wejściu na nowy slajd)
+        function playAdminAudioWithDelay() {
+            if (audioTimer) {
+                clearTimeout(audioTimer);
+            }
+
+            audioTimer = setTimeout(() => {
+                if (adminAudio && adminAudio.src && !isPaused) {
+                    // Zawsze ustawiamy aktualny stan wyciszenia przed puszczeniem audio
+                    adminAudio.muted = isAudioMuted;
+                    
+                    adminAudio.play().catch(err => {
+                        console.log("Odtwarzanie audio zostało zablokowane:", err);
+                    });
+                }
+            }, 2000);
+        }
+
+        // Inteligentna synchronizacja audio z komunikatami WebSocket
+        function syncAdminAudio(step, paused) {
+            if (!step || !step.file) {
+                stopAdminAudio();
+                return;
+            }
+
+            const audioFileName = step.file.replace('.html', '.mp3');
+            const audioSrc = `${audioFileName}`;
+            const isSameSlide = (lastAudioFile === audioSrc);
+
+            if (!isSameSlide) {
+                // Nowy slajd: ładowanie pliku od zera
+                lastAudioFile = audioSrc;
+                stopAdminAudio();
+                adminAudio.src = audioSrc;
+                adminAudio.load();
+                
+                // Ustawiamy stan wyciszenia przed załadowaniem/startem
+                adminAudio.muted = isAudioMuted;
+
+                if (!paused) {
+                    playAdminAudioWithDelay();
+                }
+            } else {
+                // Ten sam slajd: zmiana stanu pauzy / wznowienia
+                if (paused) {
+                    pauseAdminAudio();
+                } else {
+                    if (audioTimer) {
+                        clearTimeout(audioTimer);
+                        audioTimer = null;
+                    }
+
+                    // Upewniamy się, że stan wyciszenia jest poprawny przed wznowieniem
+                    adminAudio.muted = isAudioMuted;
+
+                    if (adminAudio.currentTime === 0) {
+                        playAdminAudioWithDelay();
+                    } else {
+                        adminAudio.play().catch(err => {
+                            console.log("Wznowienie audio zostało zablokowane:", err);
+                        });
+                    }
+                }
+            }
+		}
+        // Funkcja do czyszczenia zasobów poprzedniego slajdu
+        function stopActiveStreams() {
+            stopAdminAudio(); 
+            if (typeof window.stopTrainingPolling === 'function') {
+                window.stopTrainingPolling();
+                window.stopTrainingPolling = null;
+            }
+
+            window.isTrainingPollingActive = false;
+            if (window.activeTestInterval) {
+                clearInterval(window.activeTestInterval);
+                window.activeTestInterval = null;
+            }
+            const activeVideo = document.getElementById("testWebcam");
+            if (activeVideo && activeVideo.srcObject) {
+                const tracks = activeVideo.srcObject.getTracks();
+                tracks.forEach(track => track.stop());
+                activeVideo.srcObject = null;
+            }
+        }
+
+        function connectWebSocket() {
+            const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            ws = new WebSocket(`${wsProtocol}//${window.location.host}/ws-admin`);
+
+            ws.onopen = function() {
+                console.log("Połączono z panelem administratora.");
+                updateConnectionStatus(true);
+                if (reconnectTimer) {
+                    clearTimeout(reconnectTimer);
+                    reconnectTimer = null;
+                }
+            };
+
+            ws.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+
+                if (data.type === "PING") {
+                    ws.send(JSON.stringify({ type: "PONG" }));
+                    return;
+                }
+
+                if (data.type === "USER_LIST") {
+                    updateUsersList(data.users || [], data.count || 0);
+                } else if (data.type === "SET_STEP") {
+                    if (data.dataset_stats) {
+                        window.lastStatsLeft = data.dataset_stats.left || 0;
+                        window.lastStatsRight = data.dataset_stats.right || 0;
+                    }
+                    window.lastTotalSamples = data.total_samples || 0;
+
+                    if (data.is_paused !== undefined) {
+                        isPaused = data.is_paused;
+                    }
+                    
+                    if (data.timer_remaining !== undefined) {
+                        timerRemaining = data.timer_remaining;
+                    }
+                    if (data.timer_duration !== undefined) {
+                        timerDuration = data.timer_duration;
+                    }
+
+                    updatePauseButtonAndBadgeUI();
+                    
+                    // Wywołujemy renderStep – funkcja sama sprawdzi, czy plik się zmienił
+                    renderStep(data.step);
+
+                    // Synchronizacja audio z nowym stanem i krokiem
+                    syncAdminAudio(data.step, isPaused);
+
+                } else if (typeof handleSlideWebSocket === 'function') {
+                    handleSlideWebSocket(data);
+                }
+            };
+
+            ws.onclose = function() {
+                console.warn("Utracono połączenie z serwerem. Ponawiam próbę za 2 sekundy...");
+                updateConnectionStatus(false);
+                reconnectTimer = setTimeout(connectWebSocket, 2000);
+            };
+
+            ws.onerror = function(error) {
+                console.error("Wystąpił błąd WebSocket:", error);
+                ws.close();
+            };
+        }
+
+        function updateConnectionStatus(isConnected) {
+            const badge = document.getElementById("connectionStatus");
+            const dot = document.getElementById("statusDot");
+            const text = document.getElementById("statusText");
+
+            if (!badge || !dot || !text) return;
+
+            if (isConnected) {
+                badge.className = "inline-flex items-center gap-2 px-3.5 py-1.5 rounded-none text-xs font-mono uppercase tracking-widest bg-emerald-950/85 text-emerald-400 border border-emerald-500/40 shadow-[0_0_15px_rgba(16,185,129,0.25)] backdrop-blur-md cyber-button transition-all duration-300";
+                dot.className = "w-2 h-2 bg-emerald-400 rounded-full animate-pulse";
+                text.innerText = "NET_CONNECTED";
+            } else {
+                badge.className = "inline-flex items-center gap-2 px-3.5 py-1.5 rounded-none text-xs font-mono uppercase tracking-widest bg-pink-950/85 text-pink-400 border border-pink-500/40 shadow-[0_0_15px_rgba(236,72,153,0.25)] backdrop-blur-md cyber-button transition-all duration-300";
+                dot.className = "w-2 h-2 bg-pink-400 rounded-full animate-pulse";
+                text.innerText = "NET_DISCONNECTED";
+            }
+        }
+
+        function updateUsersList(users, count) {
+            document.getElementById("count").innerText = count;
+            document.getElementById("tooltipCount").innerText = count;
+
+            const ul = document.getElementById("usersList");
+            ul.innerHTML = "";
+
+            if (!users || users.length === 0) {
+                ul.innerHTML = `<li class="text-slate-500 italic uppercase">BRAK POŁĄCZONYCH UCZESTNIKÓW</li>`;
+                return;
+            }
+
+            users.forEach(username => {
+                const li = document.createElement("li");
+                li.className = "flex items-center gap-2 py-1 px-2 rounded hover:bg-cyan-950/80 transition text-slate-200 font-mono text-xs";
+                li.innerHTML = `<span class="w-1.5 h-1.5 bg-cyan-400 rounded-full"></span> <span>${escapeHtml(username)}</span>`;
+                ul.appendChild(li);
+            });
+        }
+
+        function escapeHtml(str) {
+            return str.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
+        }
+
+        function updatePauseButtonAndBadgeUI() {
+            const btn = document.getElementById("btnPause");
+            const badge = document.getElementById("timerBadge");
+
+            if (isPaused) {
+                btn.innerHTML = "▶";
+                btn.title = "Uruchom warsztat";
+                badge.className = "h-9 px-3 text-xs font-mono text-cyan-300 border border-cyan-500/30 cyber-button flex items-center justify-center whitespace-nowrap shadow-lg animate-status-pulse";
+                badge.innerText = "[ZAPAUZOWANY]";
+                stopClientTimer();
+            } else {
+                btn.innerHTML = "⏸";
+                btn.title = "Zapauzuj warsztat";
+                startClientTimer();
+                renderTimerBadgeText();
+            }
+        }
+
+        function formatTime(seconds) {
+            if (seconds <= 0) return "00:00";
+            const mins = Math.floor(seconds / 60);
+            const secs = seconds % 60;
+            return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+        }
+
+        function renderTimerBadgeText() {
+            const badge = document.getElementById("timerBadge");
+            if (!badge) return;
+
+            badge.classList.remove("animate-status-pulse");
+
+            if (timerDuration === 0) {
+                badge.className = "h-9 px-3 text-xs font-mono bg-pink-950/85 text-pink-400 border border-pink-500/40 cyber-button flex items-center justify-center whitespace-nowrap shadow-lg";
+                badge.innerText = "[TRYB RĘCZNY // ∞]";
+            } else {
+                badge.className = "h-9 px-3 text-xs font-mono text-emerald-300 bg-emerald-950/60 border border-emerald-500/30 cyber-button flex items-center justify-center whitespace-nowrap shadow-lg";
+                badge.innerText = `[KONIEC ZA: ${formatTime(timerRemaining)}]`;
+            }
+        }
+
+        function startClientTimer() {
+            stopClientTimer();
+            if (timerDuration > 0) {
+                clientTimerInterval = setInterval(() => {
+                    if (!isPaused && timerRemaining > 0) {
+                        timerRemaining--;
+                        renderTimerBadgeText();
+                    }
+                }, 1000);
+            }
+        }
+
+        function stopClientTimer() {
+            if (clientTimerInterval) {
+                clearInterval(clientTimerInterval);
+                clientTimerInterval = null;
+            }
+        }
+
+        // Zmienna przechowująca aktualnie załadowany plik slajdu
+        let currentLoadedSlideFile = "";
+
+        // Bezpieczne renderowanie szablonu slajdu (tylko przy zmianie slajdu)
+        async function renderStep(step) {
+            if (!step || !step.file) return;
+
+            // Jeśli to wciąż ten sam plik slajdu, NIE przeładowujemy HTML i NIE przerywamy strumieni/treningu!
+            if (currentLoadedSlideFile === step.file) {
+                return;
+            }
+
+            // To nowy slajd – zatrzymujemy stare strumienie i ładujemy nowy szablon
+            stopActiveStreams();
+            currentLoadedSlideFile = step.file;
+
+            const foundIdx = steps.findIndex(s => s.id === step.id);
+            if (foundIdx !== -1) currentIndex = foundIdx;
+
+            const area = document.getElementById("dynamicContentArea");
+            try {
+                const res = await fetch(step.file, { cache: 'no-store' });
+                if (res.ok) {
+                    area.innerHTML = await res.text();
+                    executeScripts(area);
+                } else {
+                    area.innerHTML = `<div class="p-6 bg-rose-950/50 border border-rose-800 rounded-xl text-rose-300 font-mono">Brak pliku slajdu: ${step.file}</div>`;
+                }
+            } catch (e) {
+                area.innerHTML = `<div class="p-6 bg-rose-950/50 border border-rose-800 rounded-xl text-rose-300 font-mono">Błąd ładowania pliku slajdu.</div>`;
+            }
+        }
+
+        function executeScripts(container) {
+            const scripts = container.querySelectorAll("script");
+            scripts.forEach(oldScript => {
+                const newScript = document.createElement("script");
+                Array.from(oldScript.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value));
+                newScript.appendChild(document.createTextNode(oldScript.innerHTML));
+                oldScript.parentNode.replaceChild(newScript, oldScript);
+            });
+        }
+
+        function changeStep(index) {
+            if (index >= 0 && index < steps.length) {
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ action: "SET_STEP", index: index }));
+                } else {
+                    console.warn("Brak aktywnego połączenia z serwerem.");
+                }
+            }
+        }
+
+        function nextStep() { changeStep(currentIndex + 1); }
+        function prevStep() { changeStep(currentIndex - 1); }
+
+        function restartStep() {
+            lastAudioFile = ""; // Wymusza ponowne załadowanie i start od początku przy restarcie
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ action: "RESTART_STEP" }));
+            } else {
+                console.warn("Brak aktywnego połączenia z serwerem.");
+            }
+        }
+
+        function resetCourse() {
+            document.getElementById('resetModal').classList.remove('hidden');
+        }
+
+        function confirmReset(clearData) {
+            closeResetModal();
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ action: "RESET_COURSE", clear_dataset: clearData }));
+            } else {
+                console.warn("Brak aktywnego połączenia z serwerem.");
+            }
+        }
+
+        function closeResetModal() {
+            document.getElementById('resetModal').classList.add('hidden');
+        }
+
+        function togglePause() {
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ action: "TOGGLE_PAUSE" }));
+            } else {
+                console.warn("Brak aktywnego połączenia z serwerem.");
+            }
+        }
+        
+        openQrModal = function() {
+            let currentUrl = window.location.href;
+            let workshopUrl = currentUrl.replace(/\/admin(\/)?$/, '');
+            let qrApiUrl = `https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(workshopUrl)}`;
+            
+            document.getElementById('qrCodeImage').src = qrApiUrl;
+            document.getElementById('qrUrlText').textContent = workshopUrl;
+            document.getElementById('qrModal').classList.remove('hidden');
+        }
+
+        function closeQrModal() {
+            document.getElementById('qrModal').classList.add('hidden');
+        }
+
+        async function init() {
+            try {
+                const res = await fetch('/api/steps');
+                steps = await res.json();
+            } catch (e) {
+                console.error("Błąd pobierania kroków:", e);
+            }
+            connectWebSocket();
+        }
+
+        init();
+    </script>
+</body>
+</html>

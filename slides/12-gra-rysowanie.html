@@ -1,0 +1,1046 @@
+<style>
+    @keyframes gPop     { 0% { transform: scale(.3); opacity: 0; } 60% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+    @keyframes gRise    { 0% { transform: translateY(18px); opacity: 0; } 100% { transform: translateY(0); opacity: 1; } }
+    @keyframes gConfetti{ 0% { transform: translateY(-30px) rotate(0deg); opacity: 1; } 100% { transform: translateY(105vh) rotate(760deg); opacity: .9; } }
+    @keyframes gScan    { 0% { top: 0; } 50% { top: calc(100% - 4px); } 100% { top: 0; } }
+    @keyframes gFloat   { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+    .g-pop   { animation: gPop .55s cubic-bezier(.2,.9,.3,1.2) both; }
+    .g-rise  { animation: gRise .5s ease-out both; }
+    .g-float { animation: gFloat 2.4s ease-in-out infinite; }
+    .g-scan  { position: absolute; left: 0; right: 0; height: 4px; background: rgba(34,211,238,.9); box-shadow: 0 0 18px 6px rgba(34,211,238,.55); animation: gScan 1.8s ease-in-out infinite; }
+    .g-confetti { position: absolute; top: 0; width: 10px; height: 16px; animation: gConfetti linear forwards; }
+</style>
+
+<div id="gameRoot" class="w-full max-w-6xl flex flex-col items-center gap-4">
+
+    <div class="text-[10px] font-mono text-pink-400/70 uppercase tracking-widest">WARSZTAT 2 // GRA: NARYSUJ TO!</div>
+
+    <!-- ===================== PROWADZĄCY: wybór słowa ===================== -->
+    <section id="gAdminPick" class="hidden w-full max-w-2xl flex flex-col items-center gap-4">
+        <h2 class="text-2xl md:text-3xl font-black text-cyan-400 tracking-wider uppercase drop-shadow-[0_0_10px_rgba(6,182,212,0.4)]">
+            Co mają narysować?
+        </h2>
+
+        <div id="gSeriesBox" class="w-full bg-slate-900/70 border border-cyan-500/30 py-3 px-4 flex flex-col items-center gap-2">
+            <div id="gSeriesSetup" class="flex flex-wrap items-center justify-center gap-3 font-mono">
+                <span class="text-slate-400 uppercase tracking-widest text-xs">Ile rund?</span>
+                <button id="gRoundsMinus" class="w-10 h-10 border border-cyan-500/50 bg-slate-900 hover:bg-slate-800 text-cyan-300 text-2xl font-black cursor-pointer active:scale-95" aria-label="mniej rund">-</button>
+                <span id="gRoundsNum" class="text-4xl font-black text-white w-14 text-center tabular-nums">5</span>
+                <button id="gRoundsPlus" class="w-10 h-10 border border-cyan-500/50 bg-slate-900 hover:bg-slate-800 text-cyan-300 text-2xl font-black cursor-pointer active:scale-95" aria-label="więcej rund">+</button>
+                <span class="text-slate-500 text-[11px] w-full text-center">Za miejsce w każdej rundzie są punkty. Po ostatniej rundzie będzie ranking końcowy.</span>
+            </div>
+            <div id="gSeriesInfo" class="hidden w-full flex-col items-center gap-2">
+                <div id="gSeriesTitle" class="text-2xl font-black text-pink-300 uppercase tracking-wider">Runda 1 z 5</div>
+                <div id="gSeriesStandings" class="w-full max-w-sm flex flex-col gap-0.5 text-sm font-mono text-slate-200"></div>
+                <div class="flex flex-wrap justify-center gap-2 font-mono text-xs">
+                    <button id="gShowFinalBtn" class="hidden h-9 px-4 bg-amber-950/60 hover:bg-amber-900/60 text-amber-200 border border-amber-500/50 font-bold tracking-wider cursor-pointer active:scale-95">POKAŻ RANKING TERAZ</button>
+                    <button id="gAbortBtn" class="h-9 px-4 bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-600 font-bold tracking-wider cursor-pointer active:scale-95">ZAKOŃCZ GRĘ</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="relative w-full">
+            <input id="gWordInput" type="text" autocomplete="off" spellcheck="false"
+                   placeholder="Kliknij i wybierz z listy"
+                   class="w-full h-14 px-12 text-2xl font-bold bg-slate-900 border-2 border-cyan-500/50 text-white placeholder-slate-500 outline-none focus:border-cyan-300 text-center cursor-pointer">
+            <svg xmlns="http://www.w3.org/2000/svg" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#22d3ee" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="absolute right-4 top-4 pointer-events-none"><path d="m6 9 6 6 6-6"/></svg>
+            <ul id="gSuggest" class="hidden absolute z-30 left-0 right-0 top-full mt-1 max-h-72 overflow-y-auto bg-slate-950 border border-cyan-500/50 shadow-[0_0_25px_rgba(6,182,212,0.25)] text-left"></ul>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center gap-4">
+            <button id="gRandomBtn" class="h-11 px-5 inline-flex items-center gap-2 bg-pink-950/70 hover:bg-pink-900/70 text-pink-200 border border-pink-500/50 font-mono font-bold tracking-wider transition active:scale-95 cursor-pointer cyber-button">
+                <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><path d="M16 8h.01"/><path d="M8 8h.01"/><path d="M8 16h.01"/><path d="M16 16h.01"/><path d="M12 12h.01"/></svg>
+                LOSUJ
+            </button>
+            <label class="inline-flex items-center gap-2 font-mono text-xs text-slate-300 cursor-pointer select-none">
+                <input id="gEasyOnly" type="checkbox" checked class="accent-cyan-400 w-4 h-4"> losuj tylko łatwe rzeczy
+            </label>
+        </div>
+
+        <div class="w-full bg-slate-900/70 border border-cyan-500/30 py-3 px-4">
+            <div class="text-[10px] font-mono text-cyan-500/70 uppercase tracking-widest">Wybrane zadanie</div>
+            <div id="gChosen" class="text-3xl md:text-5xl font-black text-slate-500 break-words">-</div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center gap-2 font-mono text-xs">
+            <span class="text-slate-400 uppercase tracking-widest mr-1">Czas na rysunek:</span>
+            <span id="gSecBtns" class="inline-flex gap-2"></span>
+        </div>
+
+        <button id="gStartBtn" disabled
+                class="w-full max-w-md h-14 bg-emerald-950/80 hover:bg-emerald-900 text-emerald-200 border border-emerald-500/60 font-mono font-bold text-base tracking-wider transition active:scale-95 cursor-pointer cyber-button shadow-[0_0_15px_rgba(16,185,129,0.3)] disabled:opacity-35 disabled:cursor-not-allowed disabled:shadow-none">
+            ZATWIERDŹ I ROZPOCZNIJ
+        </button>
+        <div id="gAdminMsg" class="min-h-[1.25rem] text-sm font-mono text-pink-300"></div>
+
+        <div class="w-full text-center">
+            <div class="text-[10px] font-mono text-cyan-500/70 uppercase tracking-widest mb-1">Uczestnicy online: <span id="gRosterCount" class="text-white">0</span></div>
+            <div id="gRoster" class="flex flex-wrap justify-center gap-1.5"></div>
+        </div>
+    </section>
+
+    <!-- ===================== UCZESTNIK: czekanie na zadanie ===================== -->
+    <section id="gWait" class="hidden w-full flex flex-col items-center gap-5 py-10">
+        <div class="g-float text-cyan-300">
+            <svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>
+        </div>
+        <h2 id="gWaitTitle" class="text-2xl md:text-4xl font-black text-cyan-400 tracking-wider uppercase">Zaraz zaczynamy!</h2>
+        <div id="gWaitInfo" class="hidden text-lg md:text-2xl font-black text-pink-300"></div>
+        <p class="text-slate-400 font-mono text-sm md:text-base max-w-md">Prowadzący wybiera, co będziecie rysować. Przygotuj się - kartka pojawi się sama.</p>
+    </section>
+
+    <!-- ===================== ODLICZANIE 5-4-3-2-1 ===================== -->
+    <section id="gPrepare" class="hidden w-full flex flex-col items-center gap-3 py-4">
+        <div id="gPrepRound" class="hidden text-2xl md:text-3xl font-black text-cyan-300 uppercase tracking-widest"></div>
+        <div class="text-sm md:text-base font-mono text-pink-400 uppercase tracking-[0.3em]">Przygotuj się! Za chwilę narysujesz:</div>
+        <div id="gPrepWord" class="text-5xl md:text-7xl font-black text-white drop-shadow-[0_0_18px_rgba(34,211,238,0.7)] break-words text-center"></div>
+        <div id="gCount" class="text-[9rem] leading-none md:text-[12rem] font-black text-pink-400 drop-shadow-[0_0_30px_rgba(236,72,153,0.6)] tabular-nums">5</div>
+    </section>
+
+    <!-- ===================== NAGŁÓWEK RUNDY: słowo + zegar ===================== -->
+    <section id="gHeader" class="hidden w-full max-w-3xl flex flex-col items-center gap-2">
+        <div id="gHeaderLabel" class="text-xs font-mono text-pink-400/80 uppercase tracking-[0.3em]">Narysuj:</div>
+        <div id="gWord" class="text-4xl md:text-6xl font-black text-white drop-shadow-[0_0_14px_rgba(34,211,238,0.6)] break-words text-center leading-tight"></div>
+        <div class="w-full flex items-center gap-3">
+            <div class="flex-1 h-4 bg-slate-800 border border-cyan-500/30"><div id="gBar" class="h-full bg-cyan-400" style="width:100%; transition: width .25s linear;"></div></div>
+            <div id="gTime" class="font-mono font-black text-2xl md:text-3xl text-cyan-300 tabular-nums w-20 text-right">01:00</div>
+        </div>
+        <div id="gStatusLine" class="text-sm font-mono text-slate-300 min-h-[1.25rem]"></div>
+    </section>
+
+    <!-- ===================== UCZESTNIK: kartka ===================== -->
+    <section id="gPlay" class="hidden w-full flex flex-col items-center gap-3">
+        <div id="gPlayBox" class="flex flex-col items-stretch gap-3" style="width:min(100%, max(300px, calc((100vh - 430px) * 4 / 3)));">
+            <div class="relative">
+                <canvas id="gCanvas" width="800" height="600"
+                        class="w-full bg-white border-2 border-cyan-500/60 shadow-[0_0_25px_rgba(34,211,238,0.25)] cursor-crosshair block"
+                        style="touch-action:none; aspect-ratio:4/3; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;"></canvas>
+                <!-- nakładka podczas sprawdzania -->
+                <div id="gJudging" class="hidden absolute inset-0 bg-slate-950/70 flex flex-col items-center justify-center gap-3 overflow-hidden">
+                    <div class="g-scan"></div>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="#67e8f9" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="g-float"><path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></svg>
+                    <div class="text-xl md:text-3xl font-black text-cyan-200 animate-pulse">Robot ogląda rysunki…</div>
+                </div>
+            </div>
+
+            <div id="gButtons" class="flex items-stretch gap-3">
+                <button id="gClearBtn" title="Zetrzyj wszystko i zacznij od nowa"
+                        class="flex-1 h-14 inline-flex items-center justify-center gap-3 bg-pink-950/70 hover:bg-pink-900/70 text-pink-200 border border-pink-500/50 font-mono font-bold text-sm md:text-base tracking-wider transition active:scale-95 cursor-pointer cyber-button">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
+                    WYCZYŚĆ
+                </button>
+                <button id="gReadyBtn" title="Skończyłem rysować"
+                        class="flex-1 h-14 inline-flex items-center justify-center gap-3 bg-emerald-950/80 hover:bg-emerald-900 text-emerald-200 border border-emerald-500/60 font-mono font-bold text-sm md:text-base tracking-wider transition active:scale-95 cursor-pointer shadow-[0_0_15px_rgba(16,185,129,0.3)] cyber-button">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" class="flex-shrink-0"><path d="M20 6 9 17l-5-5"/></svg>
+                    GOTOWE
+                </button>
+            </div>
+            <div id="gWaitOthers" class="hidden h-14 flex items-center justify-center gap-2 bg-emerald-950/40 border border-emerald-500/40 text-emerald-300 font-mono font-bold text-sm md:text-base">
+                Gotowe! Czekam, aż skończą inni…
+            </div>
+        </div>
+    </section>
+
+    <!-- ===================== PROWADZĄCY: sterowanie rundą + podgląd ===================== -->
+    <section id="gAdminBar" class="hidden w-full flex flex-wrap items-center justify-center gap-3 font-mono text-xs">
+        <span id="gProgress" class="px-3 h-9 inline-flex items-center border border-cyan-500/30 bg-cyan-950/60 text-cyan-300 font-bold uppercase tracking-wider">GOTOWYCH: 0 / 0</span>
+        <button id="gEndNowBtn" class="h-9 px-4 bg-amber-950/60 hover:bg-amber-900/60 text-amber-200 border border-amber-500/50 font-bold tracking-wider transition active:scale-95 cursor-pointer">ZAKOŃCZ TERAZ</button>
+        <button id="gCancelBtn" class="h-9 px-4 bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-600 font-bold tracking-wider transition active:scale-95 cursor-pointer">ANULUJ RUNDĘ</button>
+    </section>
+    <section id="gAdminLive" class="hidden w-full">
+        <div id="gGrid" class="w-full grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-3"></div>
+    </section>
+
+    <!-- ===================== WYNIKI: podium + galeria ===================== -->
+    <section id="gResults" class="hidden w-[calc(100%+4rem)] md:w-full flex flex-col items-center gap-5"></section>
+</div>
+
+<script>
+(function () {
+    // Całość w funkcji, bo slajd bywa przeładowywany (każda zmiana stanu warsztatu przeładowuje slajd u uczestników).
+    const root = document.getElementById("gameRoot");
+    if (!root) return;
+    const $ = function (id) { return document.getElementById(id); };
+    const IS_ADMIN = window.location.pathname.replace(/\/+$/, "") === "/admin";
+    const MY_NAME = (!IS_ADMIN && typeof savedUsername !== "undefined" && savedUsername) ? String(savedUsername).trim() : "";
+    const LINE_WIDTH = 7;
+
+    function h(tag, cls, text) {
+        const e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text !== undefined && text !== null) e.textContent = text;   // textContent: nicki uczestników nie mogą wstrzyknąć HTML
+        return e;
+    }
+    function cap(s) { s = String(s || ""); return s.charAt(0).toUpperCase() + s.slice(1); }
+    function wsReady() { return typeof ws !== "undefined" && ws && ws.readyState === 1; }
+    function wsSend(obj) { if (wsReady()) ws.send(JSON.stringify(obj)); }
+
+    // ------------------------------------------------------------------ stan gry (z serwera)
+    let game = { phase: "idle", round: 0, word: null, phase_end: null, draw_seconds: 60, used: [], results: null, final: null,
+                 series_total: 0, series_round: 0, rounds_done: 0, scores: {} };
+    let gotFirstState = false;
+    let clockOffset = 0;                 // czas serwera minus czas przeglądarki (ms)
+    let ready = false;                   // uczestnik kliknął GOTOWE
+    let submittedRound = -1;
+    let canvasRound = -1;                // numer rundy, do której należy to, co jest na kartce
+    let progress = { ready: [], submitted: [], total: 0 };
+
+    const SECTIONS = ["gAdminPick", "gWait", "gPrepare", "gHeader", "gPlay", "gAdminBar", "gAdminLive", "gResults"];
+    function showOnly(ids) { SECTIONS.forEach(function (id) { $(id).classList.toggle("hidden", ids.indexOf(id) === -1); }); }
+
+    function serverNow() { return Date.now() + clockOffset; }
+    function remainingMs() { return game.phase_end ? Math.max(0, game.phase_end * 1000 - serverNow()) : 0; }
+
+    // ------------------------------------------------------------------ KARTKA (uczestnik)
+    const canvas = $("gCanvas");
+    const ctx = canvas.getContext("2d");
+    let drawing = false, hasInk = false, locked = true, liveTimer = null;
+
+    function resetCanvas() {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.strokeStyle = "#000000";
+        ctx.lineWidth = LINE_WIDTH;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        hasInk = false;
+    }
+    function thumbnail() {
+        if (!hasInk) return null;
+        const c = document.createElement("canvas");
+        c.width = 320; c.height = 240;
+        c.getContext("2d").drawImage(canvas, 0, 0, 320, 240);
+        return c.toDataURL("image/jpeg", 0.6);
+    }
+    function reportState(status) {
+        if (IS_ADMIN) return;
+        wsSend({ action: "SKETCH_STATE", status: status, image: thumbnail(), top: [] });
+    }
+    function saveBackup() {
+        if (IS_ADMIN) return;
+        try { window.__gameBackup = hasInk ? { round: game.round, png: canvas.toDataURL("image/png") } : null; } catch (e) {}
+    }
+    function restoreImage(png) {
+        const im = new Image();
+        im.onload = function () {
+            if (!canvas.isConnected) return;
+            ctx.drawImage(im, 0, 0);
+            hasInk = true;
+            reportState("idle");
+        };
+        im.src = png;
+    }
+    // Kartka należy do rundy: nowa runda = czysta kartka; po przeładowaniu slajdu w tej samej rundzie odtwarzamy rysunek.
+    function ensureRoundCanvas() {
+        if (IS_ADMIN || canvasRound === game.round) return;
+        canvasRound = game.round;
+        resetCanvas();
+        const b = window.__gameBackup;
+        if (b && b.round === game.round && b.png) restoreImage(b.png);
+        else { window.__gameBackup = null; reportState("empty"); }
+    }
+    function pos(e) {
+        const r = canvas.getBoundingClientRect();
+        return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height };
+    }
+    canvas.addEventListener("pointerdown", function (e) {
+        if (locked) return;
+        e.preventDefault();
+        canvas.setPointerCapture(e.pointerId);
+        drawing = true;
+        ctx.lineWidth = LINE_WIDTH;
+        const p = pos(e);
+        ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + 0.1, p.y); ctx.stroke();
+        hasInk = true;
+        reportState("drawing");
+        clearInterval(liveTimer);
+        liveTimer = setInterval(function () { if (drawing) reportState("drawing"); }, 1500);
+    });
+    canvas.addEventListener("pointermove", function (e) {
+        if (!drawing || locked) return;
+        const p = pos(e);
+        ctx.lineTo(p.x, p.y); ctx.stroke();
+    });
+    function endStroke() {
+        if (!drawing) return;
+        drawing = false;
+        clearInterval(liveTimer);
+        saveBackup();
+        reportState("idle");
+    }
+    canvas.addEventListener("pointerup", endStroke);
+    canvas.addEventListener("pointercancel", endStroke);
+
+    $("gClearBtn").addEventListener("click", function () {
+        if (locked) return;
+        resetCanvas();
+        window.__gameBackup = null;
+        reportState("empty");
+    });
+    $("gReadyBtn").addEventListener("click", function () {
+        if (locked) return;
+        ready = true;
+        drawing = false;
+        saveBackup();
+        reportState("idle");
+        wsSend({ action: "GAME_READY" });
+        applyPhase();
+    });
+
+    function submitFinal() {
+        if (IS_ADMIN || submittedRound === game.round) return;
+        submittedRound = game.round;
+        const b = window.__gameBackup;
+        // po przeładowaniu slajdu rysunek mógł jeszcze nie wrócić na kartkę - wtedy bierzemy kopię zapasową
+        const png = (b && b.round === game.round && b.png) ? b.png : canvas.toDataURL("image/png");
+        wsSend({ action: "GAME_SUBMIT", image: png });
+    }
+
+    // ------------------------------------------------------------------ ZEGAR
+    let lastCount = null;
+    function tick() {
+        if (!root.isConnected) { clearInterval(tickTimer); return; }
+        const ms = remainingMs();
+        if (game.phase === "prepare") {
+            const s = Math.ceil(ms / 1000);
+            const txt = s > 0 ? String(s) : "START!";
+            if (txt !== lastCount) {
+                lastCount = txt;
+                const el = $("gCount");
+                el.textContent = txt;
+                el.classList.remove("g-pop"); void el.offsetWidth; el.classList.add("g-pop");
+                el.style.fontSize = s > 0 ? "" : "6rem";
+            }
+        } else if (game.phase === "drawing") {
+            const s = Math.ceil(ms / 1000);
+            $("gTime").textContent = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+            const frac = ms / (game.draw_seconds * 1000);
+            $("gBar").style.width = (frac * 100).toFixed(1) + "%";
+            const urgent = s <= 10;
+            $("gBar").className = "h-full " + (urgent ? "bg-pink-500 animate-pulse" : frac <= 0.33 ? "bg-amber-400" : "bg-cyan-400");
+            $("gTime").className = "font-mono font-black text-2xl md:text-3xl tabular-nums w-20 text-right " + (urgent ? "text-pink-400" : "text-cyan-300");
+        }
+    }
+    const tickTimer = setInterval(tick, 200);
+
+    // ------------------------------------------------------------------ WIDOKI W ZALEŻNOŚCI OD FAZY
+    function roundLabel() {
+        return game.series_total > 1 ? "Runda " + game.series_round + " z " + game.series_total : "";
+    }
+    // miejsce z remisami na podstawie sum punktów (tak samo liczy serwer)
+    function rankScores(scores) {
+        const arr = Object.keys(scores || {}).map(function (u) { return { username: u, total: scores[u] }; });
+        arr.sort(function (a, b) { return b.total - a.total || a.username.toLowerCase().localeCompare(b.username.toLowerCase()); });
+        let prev = null, shared = 0;
+        arr.forEach(function (e, i) { if (e.total !== prev) { shared = i + 1; prev = e.total; } e.place = shared; });
+        return arr;
+    }
+    function paintWaitInfo() {
+        const info = $("gWaitInfo");
+        const lab = roundLabel();
+        $("gWaitTitle").textContent = lab ? "Zaraz: " + lab.toLowerCase() + "!" : "Zaraz zaczynamy!";
+        const board = rankScores(game.scores);
+        const mine = board.filter(function (e) { return e.username === MY_NAME; })[0];
+        if (game.rounds_done > 0 && mine) {
+            info.textContent = "Masz " + mine.total + " pkt · miejsce " + mine.place + " z " + board.length;
+            info.classList.remove("hidden");
+        } else info.classList.add("hidden");
+    }
+
+    function applyPhase() {
+        const p = game.phase;
+        locked = !(p === "drawing" && !ready);
+        const lab = roundLabel();
+        $("gPrepRound").textContent = lab; $("gPrepRound").classList.toggle("hidden", !lab);
+        $("gHeaderLabel").textContent = (lab ? lab + " · " : "") + "Narysuj:";
+        if (p === "idle") {
+            showOnly(IS_ADMIN ? ["gAdminPick"] : ["gWait"]);
+            if (!IS_ADMIN) paintWaitInfo();
+        } else if (p === "prepare") {
+            lastCount = null;
+            $("gPrepWord").textContent = cap(game.word);
+            showOnly(IS_ADMIN ? ["gPrepare", "gAdminBar", "gAdminLive"] : ["gPrepare"]);
+            ensureRoundCanvas();
+        } else if (p === "drawing" || p === "judging") {
+            $("gWord").textContent = cap(game.word);
+            const judging = p === "judging";
+            $("gStatusLine").textContent = judging ? "Czas minął! Robot ogląda rysunki…" : (IS_ADMIN ? "" : "Rysuj na całej kartce - duży rysunek jest łatwiej rozpoznać!");
+            if (judging) { $("gTime").textContent = "00:00"; $("gBar").style.width = "0%"; }
+            $("gJudging").classList.toggle("hidden", !judging);
+            $("gButtons").classList.toggle("hidden", judging || ready);
+            $("gWaitOthers").classList.toggle("hidden", judging || !ready);
+            showOnly(IS_ADMIN ? ["gHeader", "gAdminBar", "gAdminLive"] : ["gHeader", "gPlay"]);
+            ensureRoundCanvas();
+            $("gEndNowBtn").classList.toggle("hidden", judging);
+            tick();
+        } else if (p === "results" || p === "final") {
+            showOnly(["gResults"]);
+        }
+        canvas.style.cursor = locked ? "not-allowed" : "crosshair";
+        paintProgress();
+    }
+
+    function onState(d) {
+        const prevPhase = game.phase, prevRound = game.round;
+        clockOffset = d.server_now * 1000 - Date.now();
+        game = { phase: d.phase, round: d.round, word: d.word, phase_end: d.phase_end, draw_seconds: d.draw_seconds, used: d.used || [],
+                 results: d.results || null, final: d.final || null, series_total: d.series_total || 0, series_round: d.series_round || 0,
+                 rounds_done: d.rounds_done || 0, scores: d.scores || {} };
+        if (d.round !== prevRound) { ready = false; progress = { ready: [], submitted: [], total: progress.total }; }
+        if (d.you_ready !== undefined) ready = !!d.you_ready;
+
+        applyPhase();
+        if (d.phase === "judging") submitFinal();
+        if (d.phase === "results") {
+            // animacja tylko wtedy, gdy wyniki pojawiły się "na żywo", a nie po dołączeniu / przeładowaniu slajdu
+            renderResults(game.results, gotFirstState && (prevPhase === "judging" || prevPhase === "drawing"));
+        } else if (d.phase === "final") {
+            renderFinal(game.final, gotFirstState && (prevPhase === "results" || prevPhase === "idle"));
+        } else {
+            clearReveal();
+        }
+        gotFirstState = true;
+        if (IS_ADMIN) paintSeries();
+        if (IS_ADMIN && d.phase === "idle") $("gAdminMsg").textContent = "";
+        if (IS_ADMIN) updateRandomHint();
+    }
+
+    // ------------------------------------------------------------------ WYNIKI: podium, galeria, odsłanianie
+    const PLACE = {
+        1: { ring: "border-amber-400 shadow-[0_0_32px_rgba(251,191,36,0.5)]", badge: "bg-amber-400 text-black", text: "text-amber-300" },
+        2: { ring: "border-slate-300 shadow-[0_0_22px_rgba(203,213,225,0.35)]", badge: "bg-slate-300 text-black", text: "text-slate-200" },
+        3: { ring: "border-orange-400 shadow-[0_0_22px_rgba(251,146,60,0.4)]", badge: "bg-orange-400 text-black", text: "text-orange-300" }
+    };
+    let revealTimers = [];
+    function clearReveal() { revealTimers.forEach(clearTimeout); revealTimers = []; }
+    function later(ms, fn) { revealTimers.push(setTimeout(fn, ms)); }
+
+    function pctText(v) { v = Number(v) || 0; return v > 0 && v < 1 ? "<1%" : Math.round(v) + "%"; }
+
+    function openModal(e, word) {
+        const overlay = h("div", "fixed inset-0 bg-black/85 z-[60] flex flex-col items-center justify-center gap-3 cursor-pointer p-6");
+        overlay.appendChild(h("div", "text-cyan-300 font-mono text-lg font-bold", e.username + (e.status === "ok" ? " - " + word + " " + pctText(e.target_conf) : "")));
+        const img = h("img", "bg-white border-2 border-cyan-500/60 max-h-[75vh] max-w-full");
+        img.src = e.image || "";
+        overlay.appendChild(img);
+        overlay.addEventListener("click", function () { overlay.remove(); });
+        document.body.appendChild(overlay);
+    }
+
+    let curShowPoints = false;   // w grze wielorundowej na kartach widać punkty za rundę
+    function entryCard(e, word, big) {
+        const st = e.place ? PLACE[e.place] : null;
+        const mine = !IS_ADMIN && MY_NAME && e.username === MY_NAME;
+        const muted = e.status !== "ok";
+        const card = h("div", "relative bg-slate-900/90 border-2 p-2 md:p-3 flex flex-col gap-1 text-left " +
+            (st ? st.ring : (muted ? "border-slate-800 opacity-70" : "border-slate-700")) + (mine ? " outline outline-2 outline-pink-400 outline-offset-2" : ""));
+
+        if (e.place) card.appendChild(h("div", "absolute -top-3 -left-3 z-10 rounded-full flex items-center justify-center font-black " +
+            (big ? "w-11 h-11 text-2xl " : "w-8 h-8 text-base ") + (st ? st.badge : "bg-slate-700 text-white border border-slate-500"), String(e.place)));
+        if (mine) card.appendChild(h("div", "absolute -top-3 right-2 z-10 px-2 py-0.5 bg-pink-500 text-white font-mono font-black text-[11px] tracking-wider", "TO TY!"));
+
+        if (e.status === "missing") {
+            const ph = h("div", "w-full bg-slate-800/60 flex items-center justify-center text-slate-500 font-mono text-xs text-center p-2", "rysunek nie dotarł");
+            ph.style.aspectRatio = "4/3";
+            card.appendChild(ph);
+        } else {
+            const img = h("img", "w-full bg-white cursor-zoom-in");
+            img.style.aspectRatio = "4/3"; img.style.objectFit = "contain"; img.alt = "";
+            img.src = e.image || "";
+            img.addEventListener("click", function () { openModal(e, word); });
+            card.appendChild(img);
+        }
+        card.appendChild(h("div", "font-mono font-bold truncate " + (st ? st.text : "text-cyan-200") + (big ? " text-base md:text-lg" : " text-sm"), e.username));
+
+        if (e.status === "ok") {
+            const row = h("div", "flex items-baseline justify-between gap-2");
+            row.appendChild(h("div", "font-black tabular-nums " + (big ? "text-3xl md:text-5xl " : "text-2xl md:text-3xl ") + (e.correct ? "text-emerald-300" : "text-pink-300"), pctText(e.target_conf)));
+            row.appendChild(h("div", "hidden md:block text-[11px] font-mono text-slate-400 truncate", "„" + word + "”"));
+            card.appendChild(row);
+            if (e.correct) card.appendChild(h("div", "text-xs md:text-sm font-mono font-bold text-emerald-300", "✓ Robot zgadł!"));
+            else card.appendChild(h("div", "text-xs md:text-sm font-mono text-amber-300 break-words", "Robot pomyślał: " + e.top_label + " (" + Math.round(e.top_conf) + "%)"));
+        } else if (e.status === "empty") {
+            card.appendChild(h("div", "text-xs font-mono text-slate-400", "pusta kartka"));
+        } else {
+            card.appendChild(h("div", "text-xs font-mono text-slate-500", "brak rysunku"));
+        }
+        if (curShowPoints) {
+            const pr = h("div", "flex items-baseline justify-between gap-2 border-t border-slate-700/70 pt-1 mt-1");
+            pr.appendChild(h("div", "font-mono font-black text-amber-300 " + (big ? "text-lg md:text-xl" : "text-sm md:text-base"), "+" + (e.points || 0) + " pkt"));
+            pr.appendChild(h("div", "font-mono text-[11px] text-slate-400", "razem " + (e.total || 0)));
+            card.appendChild(pr);
+        }
+        return card;
+    }
+
+    function confetti() {
+        const wrap = h("div", "fixed inset-0 pointer-events-none z-[55] overflow-hidden");
+        const colors = ["#22d3ee", "#f472b6", "#fbbf24", "#34d399", "#a78bfa", "#fb923c"];
+        for (let i = 0; i < 70; i++) {
+            const c = h("div", "g-confetti");
+            c.style.left = (Math.random() * 100) + "%";
+            c.style.background = colors[i % colors.length];
+            c.style.animationDuration = (2.6 + Math.random() * 2.4) + "s";
+            c.style.animationDelay = (Math.random() * 0.9) + "s";
+            c.style.transform = "rotate(" + Math.floor(Math.random() * 360) + "deg)";
+            wrap.appendChild(c);
+        }
+        document.body.appendChild(wrap);
+        setTimeout(function () { wrap.remove(); }, 6500);
+    }
+
+    // ---- wspólne klocki: podium (z remisami) i odsłanianie
+    function groupTiers(list) {
+        const tiers = [];
+        list.forEach(function (e) {
+            let tr = tiers[tiers.length - 1];
+            if (!tr || tr.place !== e.place) { tr = { place: e.place, list: [] }; tiers.push(tr); }
+            tr.list.push(e);
+        });
+        return tiers;
+    }
+    function crownEl() {
+        const crown = h("div", "flex justify-center text-amber-300 mb-1");
+        crown.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"/><path d="M5 21h14"/></svg>';   // statyczny SVG, bez danych od użytkowników
+        return crown;
+    }
+    // Zwykle: układ 2 - 1 - 3. Przy remisach: wiersze "miejsc", a w nich karty, zmniejszane tak, żeby mieściły się na ekranie.
+    function buildPodium(tiers, makeCard, countWord) {
+        const tierEls = [];
+        const podiumBox = h("div", "w-full flex flex-col items-center gap-6 pt-4");
+        const total = tiers.reduce(function (a, t) { return a + t.list.length; }, 0);
+        const classic = tiers.length === 3 && total === 3;
+        if (classic) {
+            const podium = h("div", "w-full max-w-4xl grid grid-cols-3 gap-3 md:gap-8 items-start px-2");
+            const bySlot = {};
+            [2, 1, 3].forEach(function (place) {
+                const slot = h("div", "flex flex-col items-stretch " + (place === 1 ? "mt-0" : place === 2 ? "mt-6 md:mt-12" : "mt-10 md:mt-20"));
+                slot.style.visibility = "hidden";
+                if (place === 1) slot.appendChild(crownEl());
+                slot.appendChild(makeCard(tiers[place - 1].list[0], true));
+                bySlot[place] = slot;
+                podium.appendChild(slot);
+            });
+            tiers.forEach(function (tr, i) { tierEls[i] = bySlot[tr.place]; });
+            podiumBox.appendChild(podium);
+        } else {
+            const REM = [18, 16, 14, 12, 12, 12, 10];
+            const SHRINK = [1, 0.88, 0.78];
+            tiers.forEach(function (tr, i) {
+                const n = tr.list.length;
+                const row = h("div", "w-full flex flex-col items-center gap-3");
+                row.style.visibility = "hidden";
+                if (tr.place === 1) row.appendChild(crownEl());
+                const st = PLACE[tr.place];
+                row.appendChild(h("div", "font-mono font-black tracking-widest uppercase text-lg md:text-xl " + (st ? st.text : "text-cyan-300"),
+                    tr.place + ". miejsce" + (n > 1 ? " - remis! (" + n + " " + (countWord || "os.") + ")" : "")));
+                const cardsRow = h("div", "w-full flex flex-wrap justify-center gap-4 px-2");
+                const rem = REM[Math.min(n, 7) - 1] * SHRINK[Math.min(i, 2)];
+                tr.list.forEach(function (e) {
+                    const wrap = h("div", "");
+                    wrap.style.width = n === 1 ? "min(100%, " + rem + "rem)" : "min(calc(50% - 0.5rem), " + rem + "rem)";
+                    wrap.appendChild(makeCard(e, n <= 3 && i === 0));
+                    cardsRow.appendChild(wrap);
+                });
+                row.appendChild(cardsRow);
+                tierEls[i] = row;
+                podiumBox.appendChild(row);
+            });
+        }
+        return { podiumBox: podiumBox, tierEls: tierEls };
+    }
+    function tierNames(tr) {
+        const names = tr.list.map(function (e) { return e.username; });
+        return names.length <= 3 ? names.join(", ") : names.slice(0, 3).join(", ") + " i jeszcze " + (names.length - 3);
+    }
+    // o.tiers, o.tierEls, o.title, o.animate, o.revealRest(), o.skip, o.emptyText
+    function runReveal(o) {
+        function revealTier(i, withFanfare) {
+            const el = o.tierEls[i];
+            if (!el) return;
+            el.style.visibility = "visible";
+            if (o.animate) el.classList.add("g-pop");
+            const tr = o.tiers[i];
+            if (tr.place === 1) {
+                o.title.textContent = (tr.list.length > 1 ? "Wygrywają razem: " : "Wygrywa ") + tierNames(tr) + "!";
+                if (withFanfare && o.animate) confetti();
+            } else {
+                o.title.textContent = tr.place + ". miejsce: " + tierNames(tr);
+            }
+        }
+        function finishNow() {
+            clearReveal();
+            for (let i = o.tiers.length - 1; i >= 0; i--) revealTier(i, false);
+            if (!o.tiers.length) o.title.textContent = o.emptyText;
+            o.revealRest();
+            o.skip.classList.add("hidden");
+        }
+        o.skip.addEventListener("click", finishNow);
+        if (!o.tiers.length) { o.title.textContent = o.emptyText; o.revealRest(); o.skip.classList.add("hidden"); return; }
+        if (!o.animate) { finishNow(); return; }
+        o.title.textContent = "Robot sprawdził rysunki… werble!";
+        if (o.drumText) o.title.textContent = o.drumText;
+        o.title.classList.add("animate-pulse");
+        let t = 1600;
+        for (let i = o.tiers.length - 1; i >= 0; i--) {
+            (function (idx, at) {
+                later(at, function () { o.title.classList.remove("animate-pulse"); revealTier(idx, true); });
+            })(i, t);
+            t += i === 1 ? 2400 : 1900;
+        }
+        later(t + 800, function () { o.revealRest(); o.skip.classList.add("hidden"); });
+    }
+    function skipButton() {
+        return h("button", "h-8 px-4 text-slate-400 hover:text-white border border-slate-700 font-mono text-[11px] tracking-wider cursor-pointer", "POMIŃ ANIMACJĘ");
+    }
+    function adminButton(text, cls, action) {
+        const b = h("button", "h-10 px-5 font-mono font-bold text-sm tracking-wider cursor-pointer active:scale-95 cyber-button border " + cls, text);
+        b.addEventListener("click", function () { wsSend({ action: action }); });
+        return b;
+    }
+    const BTN_GREEN = "bg-emerald-950/80 hover:bg-emerald-900 text-emerald-200 border-emerald-500/60";
+    const BTN_AMBER = "bg-amber-950/70 hover:bg-amber-900 text-amber-200 border-amber-500/60";
+
+    // tabela sum punktów (wiersze: miejsce, nazwa, punkty z rund, suma)
+    function standingsTable(list, opts) {
+        const wrap = h("div", "w-full max-w-xl flex flex-col gap-1 px-1");
+        if (opts.title) wrap.appendChild(h("div", "text-sm font-mono text-cyan-400 uppercase tracking-[0.3em] text-center pb-1", opts.title));
+        list.forEach(function (e) {
+            const mine = !IS_ADMIN && MY_NAME && e.username === MY_NAME;
+            const row = h("div", "flex items-center gap-3 px-3 py-1.5 bg-slate-900/80 border font-mono " + (mine ? "border-pink-400" : "border-slate-700"));
+            row.appendChild(h("span", "w-8 text-right font-black text-slate-400", e.place + "."));
+            const nm = h("span", "flex-1 min-w-0 truncate font-bold " + (mine ? "text-pink-300" : "text-cyan-100"), e.username);
+            row.appendChild(nm);
+            if (opts.chips && e.by_round && e.by_round.length) row.appendChild(h("span", "hidden sm:block text-[11px] text-slate-500 tabular-nums", e.by_round.join(" · ")));
+            row.appendChild(h("span", "font-black text-amber-300 tabular-nums", e.total + " pkt"));
+            wrap.appendChild(row);
+        });
+        return wrap;
+    }
+
+    function renderResults(res, animate) {
+        clearReveal();
+        const box = $("gResults");
+        box.replaceChildren();
+        if (!res) return;
+
+        const word = res.word || game.word || "";
+        const multi = (res.rounds_total || 1) > 1;
+        curShowPoints = multi;
+        const ok = res.entries.filter(function (e) { return e.status === "ok"; });
+        const podiumEntries = ok.filter(function (e) { return e.place <= 3; });
+        const rest = ok.filter(function (e) { return e.place > 3; });
+        const tiers = groupTiers(podiumEntries);
+        const others = res.entries.filter(function (e) { return e.status !== "ok"; });
+
+        // --- góra: tytuł
+        const head = h("div", "w-full flex flex-col items-center gap-1");
+        if (multi) head.appendChild(h("div", "text-sm font-mono text-cyan-300 uppercase tracking-[0.3em]", "Runda " + res.round + " z " + res.rounds_total));
+        head.appendChild(h("div", "text-xs font-mono text-pink-400/80 uppercase tracking-[0.3em]", "Zadanie było takie:"));
+        head.appendChild(h("div", "text-3xl md:text-5xl font-black text-white break-words text-center", cap(word)));
+        const title = h("div", "text-lg md:text-2xl font-black text-cyan-300 min-h-[2rem] text-center");
+        head.appendChild(title);
+        box.appendChild(head);
+
+        if (IS_ADMIN) {
+            const bar = h("div", "flex flex-wrap justify-center gap-3");
+            if (!multi) bar.appendChild(adminButton("NOWA GRA", BTN_GREEN, "GAME_RESET"));
+            else if (!res.is_last) {
+                bar.appendChild(adminButton("NASTĘPNA RUNDA (" + (res.round + 1) + " Z " + res.rounds_total + ")", BTN_GREEN, "GAME_NEXT"));
+                bar.appendChild(adminButton("RANKING TERAZ", BTN_AMBER, "GAME_FINAL"));
+            } else bar.appendChild(adminButton("POKAŻ RANKING KOŃCOWY", BTN_AMBER, "GAME_FINAL"));
+            box.appendChild(bar);
+        }
+
+        // --- Twoje miejsce (tylko uczestnik)
+        const mineEntry = MY_NAME ? res.entries.filter(function (e) { return e.username === MY_NAME; })[0] : null;
+        let mineBox = null;
+        if (mineEntry) {
+            mineBox = h("div", "hidden w-full max-w-2xl bg-pink-950/40 border border-pink-500/50 px-4 py-3 text-center");
+            if (mineEntry.status === "ok") {
+                const sharedWith = ok.filter(function (x) { return x.place === mineEntry.place && x.username !== MY_NAME; }).map(function (x) { return x.username; });
+                mineBox.appendChild(h("div", "text-xl md:text-3xl font-black text-pink-300", "Twoje miejsce: " + mineEntry.place + (sharedWith.length ? " (remis!)" : "") + " z " + ok.length));
+                if (sharedWith.length) mineBox.appendChild(h("div", "text-sm md:text-base font-mono text-amber-200", "Dzielisz to miejsce z: " + sharedWith.join(", ")));
+                mineBox.appendChild(h("div", "text-sm md:text-base font-mono text-slate-200",
+                    mineEntry.correct ? "Robot od razu poznał, że to „" + word + "”! (" + pctText(mineEntry.target_conf) + ")"
+                        : "Robot pomyślał: " + mineEntry.top_label + " (" + Math.round(mineEntry.top_conf) + "%). „" + word + "” dostało " + pctText(mineEntry.target_conf) + "."));
+            } else if (mineEntry.status === "empty") {
+                mineBox.appendChild(h("div", "text-lg md:text-2xl font-black text-pink-300", "Tym razem kartka została pusta"));
+            } else {
+                mineBox.appendChild(h("div", "text-lg md:text-2xl font-black text-pink-300", "Twój rysunek nie dotarł do robota"));
+            }
+            if (multi) mineBox.appendChild(h("div", "text-base md:text-xl font-black text-amber-300 pt-1", "+" + (mineEntry.points || 0) + " pkt · razem " + (mineEntry.total || 0) + " pkt"));
+            box.appendChild(mineBox);
+        }
+
+        const pod = buildPodium(tiers, function (e, big) { return entryCard(e, word, big); }, "os.");
+        if (tiers.length) box.appendChild(pod.podiumBox);
+
+        // --- galeria
+        const gallery = h("div", "hidden w-full flex flex-col items-center gap-3 pt-4");
+        if (rest.length || others.length) {
+            gallery.appendChild(h("div", "text-sm font-mono text-cyan-400 uppercase tracking-[0.3em]", "Galeria"));
+            const grid = h("div", "w-full grid grid-cols-2 md:grid-cols-4 lg:grid-cols-5 gap-4 px-2");
+            rest.concat(others).forEach(function (e, i) {
+                const c = entryCard(e, word, false);
+                c.classList.add("g-rise");
+                c.style.animationDelay = (i * 70) + "ms";
+                grid.appendChild(c);
+            });
+            gallery.appendChild(grid);
+        }
+        box.appendChild(gallery);
+
+        // --- punkty łącznie po tej rundzie
+        let standBox = null;
+        if (multi && res.standings && res.standings.length) {
+            let list = res.standings.slice(0, 5);
+            if (MY_NAME && !list.some(function (s) { return s.username === MY_NAME; })) {
+                const me = res.standings.filter(function (s) { return s.username === MY_NAME; })[0];
+                if (me) list = list.concat([me]);
+            }
+            standBox = h("div", "hidden w-full flex flex-col items-center pt-4");
+            standBox.appendChild(standingsTable(list, { title: "Punkty po " + res.round + " z " + res.rounds_total + " rund" }));
+            box.appendChild(standBox);
+        }
+
+        const skip = skipButton();
+        box.appendChild(skip);
+        runReveal({
+            tiers: tiers, tierEls: pod.tierEls, title: title, animate: animate, skip: skip, emptyText: "Nikt nic nie narysował",
+            revealRest: function () {
+                gallery.classList.remove("hidden");
+                if (mineBox) mineBox.classList.remove("hidden");
+                if (standBox) standBox.classList.remove("hidden");
+            }
+        });
+    }
+
+    // ---- ranking końcowy
+    function finalCard(e, big) {
+        const st = PLACE[e.place];
+        const mine = !IS_ADMIN && MY_NAME && e.username === MY_NAME;
+        const card = h("div", "relative bg-slate-900/90 border-2 p-2 md:p-3 flex flex-col gap-1 text-left " + (st ? st.ring : "border-slate-700") +
+            (mine ? " outline outline-2 outline-pink-400 outline-offset-2" : ""));
+        card.appendChild(h("div", "absolute -top-3 -left-3 z-10 rounded-full flex items-center justify-center font-black " +
+            (big ? "w-11 h-11 text-2xl " : "w-8 h-8 text-base ") + (st ? st.badge : "bg-slate-700 text-white"), String(e.place)));
+        if (mine) card.appendChild(h("div", "absolute -top-3 right-2 z-10 px-2 py-0.5 bg-pink-500 text-white font-mono font-black text-[11px] tracking-wider", "TO TY!"));
+        if (e.best_image) {
+            const img = h("img", "w-full bg-white cursor-zoom-in");
+            img.style.aspectRatio = (e.best_w && e.best_h) ? e.best_w + " / " + e.best_h : "4 / 3"; img.style.objectFit = "contain"; img.alt = "";
+            img.src = e.best_image;
+            img.addEventListener("click", function () { openModal({ username: e.username, status: "x", image: e.best_image }, ""); });
+            card.appendChild(img);
+        }
+        card.appendChild(h("div", "font-mono font-bold truncate " + (st ? st.text : "text-cyan-200") + (big ? " text-base md:text-lg" : " text-sm"), e.username));
+        card.appendChild(h("div", "font-black tabular-nums text-amber-300 " + (big ? "text-3xl md:text-5xl" : "text-2xl md:text-3xl"), e.total + " pkt"));
+        if (e.best_image) card.appendChild(h("div", "text-[11px] md:text-xs font-mono text-slate-400 break-words", "najlepszy rysunek: „" + e.best_word + "” (runda " + e.best_round + ")"));
+        if (e.by_round && e.by_round.length) card.appendChild(h("div", "text-[11px] font-mono text-slate-500 tabular-nums", e.by_round.join(" · ")));
+        return card;
+    }
+
+    function renderFinal(fin, animate) {
+        clearReveal();
+        curShowPoints = false;
+        const box = $("gResults");
+        box.replaceChildren();
+        if (!fin) return;
+        const entries = fin.entries || [];
+        const tiers = groupTiers(entries.filter(function (e) { return e.place <= 3; }));
+        const rest = entries.filter(function (e) { return e.place > 3; });
+
+        const head = h("div", "w-full flex flex-col items-center gap-1");
+        head.appendChild(h("div", "text-xs font-mono text-pink-400/80 uppercase tracking-[0.3em]",
+            "Po " + fin.rounds + (fin.rounds === 1 ? " rundzie" : " rundach")));
+        head.appendChild(h("div", "text-3xl md:text-5xl font-black text-white text-center uppercase tracking-wider", "Ranking końcowy"));
+        if (fin.words && fin.words.length) head.appendChild(h("div", "text-xs md:text-sm font-mono text-slate-400 text-center", "Rysowaliście: " + fin.words.map(cap).join(" · ")));
+        const title = h("div", "text-lg md:text-2xl font-black text-cyan-300 min-h-[2rem] text-center");
+        head.appendChild(title);
+        box.appendChild(head);
+
+        if (IS_ADMIN) {
+            const bar = h("div", "flex flex-wrap justify-center gap-3");
+            bar.appendChild(adminButton("NOWA GRA", BTN_GREEN, "GAME_RESET"));
+            box.appendChild(bar);
+        }
+
+        const mine = MY_NAME ? entries.filter(function (e) { return e.username === MY_NAME; })[0] : null;
+        let mineBox = null;
+        if (mine) {
+            mineBox = h("div", "hidden w-full max-w-2xl bg-pink-950/40 border border-pink-500/50 px-4 py-3 text-center");
+            const sharedWith = entries.filter(function (x) { return x.place === mine.place && x.username !== MY_NAME; });
+            mineBox.appendChild(h("div", "text-xl md:text-3xl font-black text-pink-300",
+                "Twoje miejsce: " + mine.place + (sharedWith.length ? " (remis!)" : "") + " z " + entries.length + " - " + mine.total + " pkt"));
+            box.appendChild(mineBox);
+        }
+
+        const pod = buildPodium(tiers, finalCard, "os.");
+        if (tiers.length) box.appendChild(pod.podiumBox);
+
+        const restBox = h("div", "hidden w-full flex flex-col items-center pt-4");
+        if (rest.length) restBox.appendChild(standingsTable(rest, { title: "Pozostali", chips: true }));
+        box.appendChild(restBox);
+
+        const skip = skipButton();
+        box.appendChild(skip);
+        runReveal({
+            tiers: tiers, tierEls: pod.tierEls, title: title, animate: animate, skip: skip, emptyText: "Nikt nie zdobył punktów",
+            drumText: "Podliczamy punkty… werble!",
+            revealRest: function () { restBox.classList.remove("hidden"); if (mineBox) mineBox.classList.remove("hidden"); }
+        });
+    }
+
+    // ------------------------------------------------------------------ PROWADZĄCY: wybór słowa
+    let allWords = [], easyWords = [], chosen = null, seconds = 60, sugg = [], hi = -1, rolling = false;
+    const input = $("gWordInput"), sugEl = $("gSuggest");
+
+    function fold(s) { return String(s).toLowerCase().replace(/ł/g, "l").normalize("NFD").replace(/[̀-ͯ]/g, ""); }
+    function usedSet() { return new Set((game.used || []).map(function (w) { return w.toLowerCase(); })); }
+
+    function suggest(q) {
+        q = fold(q.trim());
+        const byFold = function (a, b) { return fold(a).localeCompare(fold(b), "pl"); };
+        if (!q) return allWords.slice().sort(byFold);      // puste pole = cała lista
+        const pre = [], word = [], any = [];
+        allWords.forEach(function (w) {
+            const f = fold(w);
+            if (f.indexOf(q) === 0) pre.push(w);
+            else if (f.split(/\s+/).some(function (p) { return p.indexOf(q) === 0; })) word.push(w);
+            else if (q.length >= 2 && f.indexOf(q) !== -1) any.push(w);
+        });
+        return pre.sort(byFold).concat(word.sort(byFold), any.sort(byFold));
+    }
+    function renderSuggest() {
+        sugEl.replaceChildren();
+        if (!sugg.length) { sugEl.classList.add("hidden"); return; }
+        const used = usedSet();
+        sugg.forEach(function (w, i) {
+            const li = h("li", "px-4 py-2 flex items-center justify-between gap-3 cursor-pointer text-lg font-bold " + (i === hi ? "bg-cyan-900/70 text-white" : "text-slate-200 hover:bg-cyan-950/70"));
+            li.appendChild(h("span", "", cap(w)));
+            if (used.has(w.toLowerCase())) li.appendChild(h("span", "text-[10px] font-mono text-slate-500 uppercase", "było"));
+            li.addEventListener("mousedown", function (ev) { ev.preventDefault(); pick(w); });
+            sugEl.appendChild(li);
+        });
+        sugEl.classList.remove("hidden");
+        const active = sugEl.children[hi];
+        if (active && active.scrollIntoView) active.scrollIntoView({ block: "nearest" });
+    }
+    function setChosen(w) {
+        chosen = w;
+        $("gChosen").textContent = w ? cap(w) : "-";
+        $("gChosen").className = "text-3xl md:text-5xl font-black break-words " + (w ? "text-white drop-shadow-[0_0_12px_rgba(34,211,238,0.6)]" : "text-slate-500");
+        $("gStartBtn").disabled = !w;
+    }
+    function pick(w) {
+        input.value = cap(w);
+        setChosen(w);
+        sugg = []; hi = -1; renderSuggest();
+        $("gAdminMsg").textContent = "";
+    }
+    input.addEventListener("input", function () {
+        const exact = allWords.filter(function (w) { return w.toLowerCase() === input.value.trim().toLowerCase(); })[0];
+        setChosen(exact || null);
+        sugg = suggest(input.value);
+        hi = sugg.length ? 0 : -1;
+        renderSuggest();
+    });
+    input.addEventListener("keydown", function (e) {
+        if (e.key === "ArrowDown") { e.preventDefault(); if (sugg.length) { hi = (hi + 1) % sugg.length; renderSuggest(); } }
+        else if (e.key === "ArrowUp") { e.preventDefault(); if (sugg.length) { hi = (hi - 1 + sugg.length) % sugg.length; renderSuggest(); } }
+        else if (e.key === "Enter") {
+            e.preventDefault();
+            if (sugg.length && hi >= 0) pick(sugg[hi]);
+            else if (chosen) startGame();
+        }
+        else if (e.key === "Escape") { sugg = []; renderSuggest(); }
+    });
+    // Kliknięcie w pole (bez pisania) pokazuje całą listę; gdy słowo jest już wybrane, lista pokazuje wszystkie i zaznacza je
+    function openList() {
+        sugg = suggest(chosen ? "" : input.value);
+        hi = chosen ? Math.max(0, sugg.indexOf(chosen)) : (sugg.length ? 0 : -1);
+        renderSuggest();
+    }
+    input.addEventListener("focus", function () { input.select(); openList(); });
+    input.addEventListener("click", function () { if (sugEl.classList.contains("hidden")) openList(); });
+    input.addEventListener("blur", function () { setTimeout(function () { sugg = []; renderSuggest(); }, 120); });
+
+    $("gRandomBtn").addEventListener("click", function () {
+        if (rolling) return;
+        const used = usedSet();
+        let pool = ($("gEasyOnly").checked && easyWords.length ? easyWords : allWords).filter(function (w) { return !used.has(w.toLowerCase()); });
+        if (!pool.length) pool = allWords;
+        if (!pool.length) { $("gAdminMsg").textContent = "Lista słów jeszcze się nie wczytała."; return; }
+        const finalWord = pool[Math.floor(Math.random() * pool.length)];
+        rolling = true;
+        let n = 0;
+        const iv = setInterval(function () {
+            const w = n >= 9 ? finalWord : pool[Math.floor(Math.random() * pool.length)];
+            input.value = cap(w); setChosen(w);
+            if (++n > 9) { clearInterval(iv); rolling = false; }
+        }, 70);
+        sugg = []; renderSuggest();
+    });
+    function updateRandomHint() {}   // miejsce na przyszłe podpowiedzi
+
+    [30, 60, 90, 120].forEach(function (s) {
+        const b = h("button", "h-9 px-3 border font-mono font-bold cursor-pointer active:scale-95", s + " s");
+        b.dataset.sec = s;
+        b.addEventListener("click", function () { seconds = s; paintSeconds(); });
+        $("gSecBtns").appendChild(b);
+    });
+    function paintSeconds() {
+        Array.prototype.forEach.call($("gSecBtns").children, function (b) {
+            const on = Number(b.dataset.sec) === seconds;
+            b.className = "h-9 px-3 border font-mono font-bold cursor-pointer active:scale-95 " + (on ? "bg-cyan-500 text-black border-cyan-300" : "bg-slate-900 text-slate-300 border-slate-600 hover:bg-slate-800");
+        });
+    }
+    paintSeconds();
+
+    // --- liczba rund i stan gry
+    let roundsSel = 5, abortArmed = false, abortTimer = null;
+    function paintSeries() {
+        if (!IS_ADMIN) return;
+        const running = game.series_total > 0;
+        $("gSeriesSetup").classList.toggle("hidden", running);
+        $("gSeriesInfo").classList.toggle("hidden", !running);
+        $("gSeriesInfo").style.display = running ? "flex" : "";
+        $("gRoundsNum").textContent = roundsSel;
+        $("gShowFinalBtn").classList.toggle("hidden", !(running && game.rounds_done > 0));
+        const st = $("gStartBtn");
+        if (!running) st.textContent = roundsSel === 1 ? "ZATWIERDŹ I ROZPOCZNIJ" : "ROZPOCZNIJ GRĘ (" + roundsSel + " RUND)";
+        else st.textContent = "ROZPOCZNIJ RUNDĘ " + game.series_round + " Z " + game.series_total;
+        if (running) {
+            $("gSeriesTitle").textContent = "Gra: runda " + game.series_round + " z " + game.series_total;
+            const box = $("gSeriesStandings");
+            box.replaceChildren();
+            const board = rankScores(game.scores).slice(0, 5);
+            board.forEach(function (e) {
+                const row = h("div", "flex items-baseline gap-3");
+                row.appendChild(h("span", "w-7 text-right text-slate-500", e.place + "."));
+                row.appendChild(h("span", "flex-1 truncate font-bold text-cyan-100", e.username));
+                row.appendChild(h("span", "font-black text-amber-300 tabular-nums", e.total + " pkt"));
+                box.appendChild(row);
+            });
+        }
+    }
+    $("gRoundsMinus").addEventListener("click", function () { roundsSel = Math.max(1, roundsSel - 1); paintSeries(); });
+    $("gRoundsPlus").addEventListener("click", function () { roundsSel = Math.min(10, roundsSel + 1); paintSeries(); });
+    $("gShowFinalBtn").addEventListener("click", function () { wsSend({ action: "GAME_FINAL" }); });
+    $("gAbortBtn").addEventListener("click", function () {
+        const btn = $("gAbortBtn");
+        if (!abortArmed) {   // dwa kliknięcia, żeby nie wyzerować punktów przez pomyłkę
+            abortArmed = true; btn.textContent = "NA PEWNO? KLIKNIJ JESZCZE RAZ";
+            abortTimer = setTimeout(function () { abortArmed = false; btn.textContent = "ZAKOŃCZ GRĘ"; }, 3500);
+            return;
+        }
+        clearTimeout(abortTimer); abortArmed = false; btn.textContent = "ZAKOŃCZ GRĘ";
+        wsSend({ action: "GAME_RESET" });
+    });
+
+    function startGame() {
+        if (!chosen) return;
+        $("gAdminMsg").textContent = "";
+        wsSend({ action: "GAME_START", word: chosen, seconds: seconds, rounds: roundsSel });
+    }
+    $("gStartBtn").addEventListener("click", startGame);
+    $("gEndNowBtn").addEventListener("click", function () { wsSend({ action: "GAME_END_NOW" }); });
+    $("gCancelBtn").addEventListener("click", function () { wsSend({ action: "GAME_CANCEL" }); });
+
+    // ------------------------------------------------------------------ PROWADZĄCY: podgląd rysunków na żywo
+    const grid = $("gGrid");
+    const cards = {}, sketch = {};
+    let roster = [];
+
+    function paintProgress() {
+        if (!IS_ADMIN) return;
+        const el = $("gProgress");
+        if (game.phase === "judging") el.textContent = "ODEBRANO RYSUNKÓW: " + progress.submitted.length + " / " + progress.total;
+        else el.textContent = "GOTOWYCH: " + progress.ready.length + " / " + progress.total;
+        Object.keys(cards).forEach(paintCard);
+        renderRoster();
+    }
+    function renderRoster() {
+        if (!IS_ADMIN) return;
+        $("gRosterCount").textContent = roster.length;
+        const box = $("gRoster");
+        box.replaceChildren();
+        roster.forEach(function (n) { box.appendChild(h("span", "px-2 py-0.5 bg-cyan-950/60 border border-cyan-500/30 text-cyan-200 font-mono text-xs", n)); });
+    }
+    function makeCard(user) {
+        const el = h("div", "bg-slate-900/80 border p-2 flex flex-col gap-1 text-left");
+        const nameEl = h("div", "font-mono text-xs text-cyan-300 font-bold truncate", user);
+        const img = h("img", "w-full bg-white cursor-zoom-in");
+        img.style.aspectRatio = "4/3"; img.style.objectFit = "contain"; img.alt = "";
+        img.addEventListener("click", function () {
+            const s = sketch[user] || {};
+            openModal({ username: user, image: s.image || "", status: "live" }, "");
+        });
+        const st = h("div", "font-mono text-[11px] truncate");
+        el.appendChild(nameEl); el.appendChild(img); el.appendChild(st);
+        grid.appendChild(el);
+        cards[user] = { el: el, img: img, st: st };
+    }
+    function paintCard(user) {
+        const s = sketch[user];
+        if (!s) return;
+        if (!cards[user]) makeCard(user);
+        const c = cards[user];
+        const isReady = progress.ready.indexOf(user) !== -1;
+        const isIn = progress.submitted.indexOf(user) !== -1;
+        let text, cls, border;
+        if (game.phase === "judging" && isIn) { text = "oddano ✓"; cls = "text-emerald-300"; border = "border-emerald-500/60"; }
+        else if (isReady) { text = "GOTOWE ✓"; cls = "text-emerald-300 font-bold"; border = "border-emerald-500/60"; }
+        else if (s.status === "drawing") { text = "rysuje…"; cls = "text-pink-400 animate-pulse"; border = "border-pink-500/60"; }
+        else if (s.status === "idle") { text = "narysowano"; cls = "text-amber-300"; border = "border-amber-500/50"; }
+        else { text = "czeka na rysunek"; cls = "text-slate-500"; border = "border-slate-700"; }
+        c.el.className = "bg-slate-900/80 border p-2 flex flex-col gap-1 text-left " + border;
+        c.st.className = "font-mono text-[11px] truncate " + cls;
+        c.st.textContent = text;
+        c.img.src = s.image || "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
+    }
+    function removeCard(user) {
+        if (cards[user]) { cards[user].el.remove(); delete cards[user]; }
+        delete sketch[user];
+    }
+
+    // ------------------------------------------------------------------ komunikaty z serwera
+    window.handleSlideWebSocket = function (data) {
+        if (!root.isConnected) return;
+        if (data.type === "GAME_STATE") { onState(data); return; }
+        if (!IS_ADMIN) return;
+        if (data.type === "GAME_PROGRESS") {
+            progress = { ready: data.ready || [], submitted: data.submitted || [], total: data.total || 0 };
+            paintProgress();
+        } else if (data.type === "GAME_ERROR") {
+            $("gAdminMsg").textContent = data.message;
+        } else if (data.type === "SKETCH_SNAPSHOT") {
+            Object.keys(cards).forEach(removeCard);
+            Object.keys(data.sketches || {}).forEach(function (u) { sketch[u] = data.sketches[u]; });
+            (data.users || []).forEach(function (u) { if (!sketch[u]) sketch[u] = { status: "empty", image: null, top: [] }; });
+            roster = data.users || [];
+            Object.keys(sketch).forEach(paintCard);
+            renderRoster();
+        } else if (data.type === "SKETCH_UPDATE") {
+            sketch[data.user] = { status: data.status, image: data.image, top: data.top };
+            paintCard(data.user);
+        } else if (data.type === "SKETCH_ROSTER") {
+            roster = data.users || [];
+            const here = {};
+            roster.forEach(function (u) { here[u] = true; });
+            Object.keys(sketch).forEach(function (u) { if (!here[u]) removeCard(u); });
+            renderRoster();
+        }
+    };
+
+    // ------------------------------------------------------------------ start slajdu
+    fetch("/api/sketch_game_words").then(function (r) { return r.json(); }).then(function (d) {
+        allWords = d.all || []; easyWords = d.easy || [];
+    }).catch(function () {});
+
+    resetCanvas();
+    paintSeries();
+    showOnly(IS_ADMIN ? ["gAdminPick"] : ["gWait"]);
+    if (IS_ADMIN) wsSend({ action: "GET_SKETCHES" });
+    wsSend({ action: "GAME_SYNC" });
+})();
+</script>

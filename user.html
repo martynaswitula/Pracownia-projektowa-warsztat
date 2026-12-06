@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Warsztat AI</title>
+	<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2322d3ee' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'><rect x='4' y='4' width='16' height='16' rx='2'/><path d='M9 15v-3a2 2 0 0 1 4 0v3'/><path d='M9 13h4'/><path d='M15 9v6'/><path d='M9 2v2'/><path d='M15 2v2'/><path d='M9 20v2'/><path d='M15 20v2'/><path d='M2 9h2'/><path d='M2 15h2'/><path d='M20 9h2'/><path d='M20 15h2'/></svg>">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Styl cyberpunkowego tła i siatki technicznej */
+        body {
+            background-color: #07070c;
+            background-image: 
+                radial-gradient(rgba(6, 182, 212, 0.08) 1px, transparent 1px),
+                linear-gradient(to right, rgba(236, 72, 153, 0.03) 1px, transparent 1px);
+            background-size: 24px 24px, 48px 48px;
+        }
+        
+        /* Efekt ciętych rogów w stylu sci-fi / cyberpunk */
+        .cyber-box {
+            clip-path: polygon(
+                0 15px, 15px 0, 
+                calc(100% - 15px) 0, 100% 15px, 
+                100% calc(100% - 15px), calc(100% - 15px) 100%, 
+                15px 100%, 0 calc(100% - 15px)
+            );
+        }
+
+        .cyber-button {
+            clip-path: polygon(0 8px, 8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%);
+        }
+    </style>
+</head>
+<body class="text-slate-100 min-h-screen flex items-center justify-center p-4 relative overflow-x-hidden selection:bg-cyan-500 selection:text-black">
+
+    <!-- Globalny indykator stanu połączenia w lewym górnym rogu -->
+    <div class="fixed top-4 left-4 z-50">
+        <span id="connectionStatus" class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-none text-xs font-mono uppercase tracking-widest bg-emerald-950/85 text-emerald-400 border border-emerald-500/40 shadow-[0_0_15px_rgba(16,185,129,0.25)] backdrop-blur-md cyber-button transition-all duration-300">
+            <span id="statusDot" class="w-2 h-2 bg-emerald-400 rounded-full animate-pulse"></span>
+            <span id="statusText">NET_CONNECTED</span>
+        </span>
+    </div>
+
+    <!-- Ekran logowania (Cyberpunk Box) -->
+    <div id="loginScreen" class="bg-slate-950/90 backdrop-blur-xl p-8 border-2 border-cyan-500/40 shadow-[0_0_40px_rgba(6,182,212,0.15)] w-full max-w-md relative cyber-box text-center">
+        <div class="absolute top-2 left-2 text-[9px] font-mono text-cyan-500/50">SEC_ID: 0xAUTH</div>
+        <div class="absolute top-2 right-2 text-[9px] font-mono text-pink-500/50">NODE: READY</div>
+
+        <h2 class="text-2xl font-black text-cyan-400 tracking-wider uppercase drop-shadow-[0_0_10px_rgba(6,182,212,0.4)] mb-2">DOŁĄCZ DO WARSZTATU</h2>
+        <p class="text-xs font-mono text-slate-400 mb-6 uppercase tracking-wider">Wpisz imię, aby dołączyć do sesji</p>
+        
+        <input type="text" id="usernameInput" placeholder="Twoje imię lub pseudonim..." 
+               onkeydown="if(event.key === 'Enter') joinSession()"
+               class="w-full bg-slate-900 border border-cyan-500/40 focus:border-cyan-400 text-cyan-200 font-mono p-3 rounded-none mb-4 outline-none transition cyber-button text-sm">
+        
+        <button onclick="joinSession()" class="w-full h-10 bg-cyan-950/80 hover:bg-cyan-900 text-cyan-300 border border-cyan-500/50 font-bold text-xs transition active:scale-95 shadow-[0_0_15px_rgba(34,211,238,0.3)] tracking-wider cursor-pointer" style="clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);">
+            DOŁĄCZ TERAZ
+        </button>
+    </div>
+	
+	<!-- Modal Błędu / Ostrzeżenia (Cyberpunk) -->
+	<div id="errorModal" class="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 flex items-center justify-center hidden font-mono">
+		
+		<!-- Główny kontener modala z pościnanymi WSZYSTKIMI rogami (czerwona akcentacja dla błędu) -->
+		<div class="bg-slate-950/90 border border-cyan-500/40 p-8 shadow-[0_0_30px_rgba(239,68,68,0.2)] max-w-md w-full text-center relative" style="clip-path: polygon(15px 0, calc(100% - 15px) 0, 100% 15px, 100% calc(100% - 15px), calc(100% - 15px) 100%, 15px 100%, 0 calc(100% - 15px), 0 15px);">
+			
+			<!-- Górne etykiety techniczne -->
+			<div class="absolute top-3 left-6 right-6 flex justify-between items-center text-[10px] tracking-wider text-red-400/70 pointer-events-none">
+				<span class="text-cyan-500/50">SEC_ID: 0xAUTH</span>
+				<span class="text-pink-500/50">NODE: ALERT</span>
+			</div>
+			
+			<!-- Nagłówek błędu -->
+			<h3 class="text-red-400 text-base font-bold tracking-widest mb-4 border-b border-red-500/30 pb-3 mt-2">
+				ODMOWA DOSTĘPU
+			</h3>
+			
+			<!-- Kontener na komunikat -->
+			<div class="mb-6 bg-red-950/40 border border-red-500/40 p-4 shadow-[0_0_15px_rgba(239,68,68,0.2)]" style="clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);">
+				<p class="text-xs text-red-300 break-words font-mono" id="errorMessageText">Wystąpił błąd podczas dołączania do sesji.</p>
+			</div>
+			
+			<!-- Przycisk powrotu w stylu cyber-button (czerwona kolorystyka ostrzegawcza) -->
+			<button onclick="closeErrorModal()" class="w-full h-10 bg-red-950/80 hover:bg-red-900 text-red-300 border border-red-500/50 font-bold text-xs transition active:scale-95 shadow-[0_0_15px_rgba(239,68,68,0.3)] tracking-wider cursor-pointer" style="clip-path: polygon(10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%, 0 10px);">
+				ROZUMIEM / POWRÓT
+			</button>
+			
+		</div>
+	</div>
+
+    <!-- Główny ekran aplikacji (Cyberpunk Container ze stałymi dekoracjami) -->
+    <main id="appScreen" class="hidden max-w-7xl w-full mx-auto p-6 flex-1 flex flex-col items-center justify-center text-center z-10">
+        <div class="w-full max-w-6xl min-h-[480px] bg-slate-950/90 backdrop-blur-xl border-2 border-cyan-500/40 p-10 shadow-[0_0_40px_rgba(6,182,212,0.15)] flex flex-col items-center justify-center gap-6 relative cyber-box">
+            
+            <!-- Ozdobne linie w rogach ramki (zawsze widoczne) -->
+            <div class="absolute top-2 left-2 text-[9px] font-mono text-cyan-500/50">SEC_ID: 0xUSER</div>
+            <div class="absolute top-2 right-2 text-[9px] font-mono text-pink-500/50">AI_CORE: ACTIVE</div>
+
+            <!-- Dynamiczny kontener na treść slajdu -->
+            <div id="dynamicContentArea" class="w-full flex flex-col items-center justify-center gap-6">
+                <p class="text-slate-400 font-mono">Proszę czekać na sygnał...</p>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        let ws = null;
+        let savedUsername = "";
+        let reconnectTimer = null;
+        let intentionalClose = false;
+
+        // Funkcja do czyszczenia zasobów poprzedniego slajdu (kamery, interwały)
+        function stopActiveStreams() {
+			// Zatrzymaj pętlę odpytywania statusu treningu (jeśli działała)
+			if (typeof window.stopTrainingPolling === 'function') {
+				window.stopTrainingPolling();
+				window.stopTrainingPolling = null;
+			}
+
+			window.isTrainingPollingActive = false;
+			if (window.activeTestInterval) {
+				clearInterval(window.activeTestInterval);
+				window.activeTestInterval = null;
+			}
+			const activeVideo = document.getElementById("testWebcam");
+			if (activeVideo && activeVideo.srcObject) {
+				const tracks = activeVideo.srcObject.getTracks();
+				tracks.forEach(track => track.stop());
+				activeVideo.srcObject = null;
+			}
+		}
+
+        function joinSession() {
+            const nameInput = document.getElementById("usernameInput");
+            const name = nameInput.value.trim();
+            if (!name) return alert("Wpisz imię!");
+
+            savedUsername = name;
+            intentionalClose = false;
+
+            document.getElementById("loginScreen").classList.add("hidden");
+            document.getElementById("appScreen").classList.remove("hidden");
+
+            connectWebSocket();
+        }
+
+        function connectWebSocket() {
+            if (!savedUsername) return;
+
+            const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            ws = new WebSocket(`${wsProtocol}//${window.location.host}/ws/${encodeURIComponent(savedUsername)}`);
+
+            ws.onopen = function() {
+                console.log("Połączono z sesją warsztatu.");
+                updateConnectionStatus(true);
+                if (reconnectTimer) {
+                    clearTimeout(reconnectTimer);
+                    reconnectTimer = null;
+                }
+            };
+
+            ws.onmessage = function(event) {
+                const data = JSON.parse(event.data);
+                
+                // Obsługa Ping-Pong od serwera (Heartbeat)
+                if (data.type === "PING") {
+                    ws.send(JSON.stringify({ type: "PONG" }));
+                    return;
+                }
+
+                // Obsługa błędu nadesłanego z serwera (np. wulgarny lub niepoprawny nick)
+				if (data.type === "ERROR") {
+					intentionalClose = true;
+					if (ws) ws.close();
+					showErrorModal(data.message); // Wywołanie naszego modala
+					return;
+				}
+                
+                if (data.type === "SET_STEP") {
+                    if (data.dataset_stats) {
+                        window.lastStatsLeft = data.dataset_stats.left || 0;
+                        window.lastStatsRight = data.dataset_stats.right || 0;
+                    }
+                    window.lastTotalSamples = data.total_samples || 0;
+
+                    renderStep(data.step);
+                } else if (typeof handleSlideWebSocket === 'function') {
+                    handleSlideWebSocket(data);
+                }
+            };
+
+            ws.onclose = function(event) {
+                // Kod 4003 oznacza odrzucenie politykowe (wulgaryzmy)
+                if (event.code === 4003) {
+                    document.getElementById("loginScreen").classList.remove("hidden");
+                    document.getElementById("appScreen").classList.add("hidden");
+                    return;
+                }
+
+                // Jeśli rozłączenie nie było celowe, próbujemy połączyć się ponownie (Auto-Reconnect)
+                if (!intentionalClose) {
+                    console.warn("Utracono połączenie z serwerem. Próba ponownego połączenia za 2 sekundy...");
+                    updateConnectionStatus(false);
+                    reconnectTimer = setTimeout(connectWebSocket, 2000);
+                }
+            };
+
+            ws.onerror = function(error) {
+                console.error("Wystąpił błąd WebSocket:", error);
+                ws.close();
+            };
+        }
+
+        // Wizualna aktualizacja indykatora stanu połączenia u usera (spójna z adminem)
+        function updateConnectionStatus(isConnected) {
+            const badge = document.getElementById("connectionStatus");
+            const dot = document.getElementById("statusDot");
+            const text = document.getElementById("statusText");
+
+            if (!badge || !dot || !text) return;
+
+            if (isConnected) {
+                badge.className = "inline-flex items-center gap-2 px-3.5 py-1.5 rounded-none text-xs font-mono uppercase tracking-widest bg-emerald-950/85 text-emerald-400 border border-emerald-500/40 shadow-[0_0_15px_rgba(16,185,129,0.25)] backdrop-blur-md cyber-button transition-all duration-300";
+                dot.className = "w-2 h-2 bg-emerald-400 rounded-full animate-pulse";
+                text.innerText = "NET_CONNECTED";
+            } else {
+                badge.className = "inline-flex items-center gap-2 px-3.5 py-1.5 rounded-none text-xs font-mono uppercase tracking-widest bg-pink-950/85 text-pink-400 border border-pink-500/40 shadow-[0_0_15px_rgba(236,72,153,0.25)] backdrop-blur-md cyber-button transition-all duration-300";
+                dot.className = "w-2 h-2 bg-pink-400 rounded-full animate-pulse";
+                text.innerText = "NET_DISCONNECTED";
+            }
+        }
+
+        async function renderStep(step) {
+            if (!step) return;
+            
+            // Zatrzymaj stare kamery/interwały przed zmianą widoku
+            stopActiveStreams();
+
+            const area = document.getElementById("dynamicContentArea");
+            if (step.file) {
+                try {
+                    const res = await fetch(step.file, { cache: 'no-store' });
+                    if (res.ok) {
+                        area.innerHTML = await res.text();
+                        executeScripts(area);
+                    } else {
+                        area.innerHTML = `<div class="p-6 bg-rose-950/50 border border-rose-800 rounded-xl text-rose-300 font-mono">Brak pliku slajdu: ${step.file}</div>`;
+                    }
+                } catch (e) {
+                    area.innerHTML = `<div class="p-6 bg-rose-950/50 border border-rose-800 rounded-xl text-rose-300 font-mono">Błąd ładowania pliku slajdu.</div>`;
+                }
+            }
+        }
+		
+		function showErrorModal(message) {
+			// Wprowadź tekst błędu nadesłany z backendu
+			document.getElementById('errorMessageText').textContent = message || "Wystąpił błąd podczas dołączania do sesji.";
+			// Odsłoń modal
+			document.getElementById('errorModal').classList.remove('hidden');
+		}
+
+		function closeErrorModal() {
+			// Ukryj modal błędu
+			document.getElementById('errorModal').classList.add('hidden');
+			// Przywróć widok ekranu logowania
+			document.getElementById("loginScreen").classList.remove("hidden");
+			document.getElementById("appScreen").classList.add("hidden");
+		}
+
+        function executeScripts(container) {
+            const scripts = container.querySelectorAll("script");
+            scripts.forEach(oldScript => {
+                const newScript = document.createElement("script");
+                Array.from(oldScript.attributes).forEach(attr => {
+                    newScript.setAttribute(attr.name, attr.value);
+                });
+                if (oldScript.src) {
+                    newScript.src = oldScript.src;
+                } else {
+                    newScript.appendChild(document.createTextNode(oldScript.innerHTML));
+                }
+                oldScript.parentNode.replaceChild(newScript, oldScript);
+            });
+        }
+    </script>
+</body>
+</html>

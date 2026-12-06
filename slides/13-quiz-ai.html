@@ -1,0 +1,686 @@
+<style>
+    @keyframes qPop     { 0% { transform: scale(.4); opacity: 0; } 60% { transform: scale(1.1); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+    @keyframes qRise    { 0% { transform: translateY(16px); opacity: 0; } 100% { transform: translateY(0); opacity: 1; } }
+    @keyframes qConfetti{ 0% { transform: translateY(-30px) rotate(0deg); opacity: 1; } 100% { transform: translateY(105vh) rotate(760deg); opacity: .9; } }
+    @keyframes qFloat   { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+    .q-pop   { animation: qPop .5s cubic-bezier(.2,.9,.3,1.2) both; }
+    .q-rise  { animation: qRise .45s ease-out both; }
+    .q-float { animation: qFloat 2.4s ease-in-out infinite; }
+    .q-confetti { position: absolute; top: 0; width: 10px; height: 16px; animation: qConfetti linear forwards; }
+    #quizRoot button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+    #quizRoot input[type=range] { width: 100%; height: 2.5rem; accent-color: #22d3ee; }
+</style>
+
+<div id="quizRoot" class="w-[calc(100%+3rem)] md:w-full max-w-4xl flex flex-col items-center gap-4">
+    <div class="text-[10px] font-mono text-pink-400/70 uppercase tracking-widest">FINAŁ // QUIZ ROBOTÓW</div>
+    <div id="qMain" class="w-full flex flex-col items-center gap-4"></div>
+</div>
+
+<script>
+(function () {
+    // Całość w funkcji, bo slajd bywa przeładowywany (każda zmiana stanu warsztatu przeładowuje slajd u uczestników).
+    const root = document.getElementById("quizRoot");
+    if (!root) return;
+    const $ = function (id) { return document.getElementById(id); };
+    const main = $("qMain");
+    const IS_ADMIN = window.location.pathname.replace(/\/+$/, "") === "/admin";
+    const MY_NAME = (!IS_ADMIN && typeof savedUsername !== "undefined" && savedUsername) ? String(savedUsername).trim() : "";
+
+    function h(tag, cls, text) {
+        const e = document.createElement(tag);
+        if (cls) e.className = cls;
+        if (text !== undefined && text !== null) e.textContent = text;   // textContent: nicki uczestników nie mogą wstrzyknąć HTML
+        return e;
+    }
+    function wsReady() { return typeof ws !== "undefined" && ws && ws.readyState === 1; }
+    function wsSend(obj) { if (wsReady()) ws.send(JSON.stringify(obj)); }
+
+    // ------------------------------------------------------------------ stan
+    let st = { phase: "lobby", qid: 0, q_index: -1, q_total: 0, question: null, phase_end: null, scores: {}, bank_size: 0, started: false };
+    let clockOffset = 0, answered = false, mine = null, progress = { answered: 0, total: 0 };
+    let lastKey = null, tickRefs = {}, countShown = null;
+    let cfg = { count: null, shuffle: false, touched: false };
+
+    function serverNow() { return Date.now() + clockOffset; }
+    function remainingMs() { return st.phase_end ? Math.max(0, st.phase_end * 1000 - serverNow()) : 0; }
+
+    const TYPE_LABEL = {
+        choice: "Wybierz odpowiedź", tf: "Prawda czy fałsz?", order: "Ułóż w kolejności",
+        match: "Połącz w pary", sort: "Posegreguj", estimate: "Zgadnij liczbę"
+    };
+    function typeLabel(q) { return q.tf ? TYPE_LABEL.tf : TYPE_LABEL[q.type] || ""; }
+    const CHOICE_COLORS = [
+        { bg: "bg-rose-600", ring: "border-rose-300", sym: "▲" },
+        { bg: "bg-sky-600", ring: "border-sky-300", sym: "◆" },
+        { bg: "bg-amber-500", ring: "border-amber-200", sym: "●" },
+        { bg: "bg-emerald-600", ring: "border-emerald-300", sym: "■" }
+    ];
+    const PAIR_COLORS = ["bg-rose-500", "bg-sky-500", "bg-amber-500", "bg-emerald-500", "bg-violet-500", "bg-orange-500"];
+
+    function rankScores(scores) {
+        const arr = Object.keys(scores || {}).map(function (u) { return { username: u, total: scores[u] }; });
+        arr.sort(function (a, b) { return b.total - a.total || a.username.toLowerCase().localeCompare(b.username.toLowerCase()); });
+        let prev = null, shared = 0;
+        arr.forEach(function (e, i) { if (e.total !== prev) { shared = i + 1; prev = e.total; } e.place = shared; });
+        return arr;
+    }
+
+    function submit(payload) {
+        if (IS_ADMIN || answered) return;
+        answered = true; mine = payload;
+        wsSend({ action: "QUIZ_ANSWER", answer: payload });
+        lastKey = null; render();
+    }
+
+    // ------------------------------------------------------------------ budowniczowie pytań
+    // live = uczestnik może odpowiadać; w przeciwnym razie tylko podgląd (ekran prowadzącego)
+    function buildChoice(q, live) {
+        const grid = h("div", "w-full grid gap-3 " + (q.options.length === 2 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1 sm:grid-cols-2"));
+        q.options.forEach(function (opt, i) {
+            const c = q.tf ? [CHOICE_COLORS[3], CHOICE_COLORS[0]][i] : CHOICE_COLORS[i];
+            const b = h("button", "relative min-h-[4.5rem] md:min-h-[6rem] px-4 py-3 flex items-center gap-3 text-left text-white font-black text-lg md:text-2xl border-b-4 " + c.bg + " " + c.ring +
+                (live ? " cursor-pointer active:scale-[.98] hover:brightness-110" : " cursor-default"));
+            if (q.tf) b.appendChild(h("span", "text-2xl md:text-3xl opacity-90 w-8 text-center flex-shrink-0", c.sym));   // znaki tylko w pytaniach prawda/fałsz
+            b.appendChild(h("span", "flex-1 break-words leading-tight", opt));
+            if (live) b.addEventListener("click", function () { submit({ i: i }); });
+            else b.disabled = true;
+            grid.appendChild(b);
+        });
+        return grid;
+    }
+
+    function okBar(label, enabled, onClick) {
+        const b = h("button", "w-full max-w-md h-14 font-mono font-bold text-base tracking-wider border cursor-pointer active:scale-95 cyber-button " +
+            "bg-emerald-950/80 hover:bg-emerald-900 text-emerald-200 border-emerald-500/60 disabled:opacity-35 disabled:cursor-not-allowed", label);
+        b.disabled = !enabled;
+        b.addEventListener("click", onClick);
+        return b;
+    }
+
+    function tile(text, cls) { return h("div", "px-3 py-2 text-sm sm:text-base md:text-xl font-bold text-white border-2 break-words text-left " + cls, text); }
+
+    function buildOrder(q, live) {
+        const wrap = h("div", "w-full flex flex-col gap-4");
+        if (!live) {
+            const box = h("div", "w-full grid gap-2 grid-cols-1 md:grid-cols-2");
+            q.shown.forEach(function (t) { box.appendChild(tile(t, "bg-slate-800 border-slate-600")); });
+            wrap.appendChild(box);
+            return wrap;
+        }
+        const n = q.shown.length;
+        const seq = [];       // indeksy kafelków w kolejności, jaką ułożył uczestnik
+        const slots = h("div", "w-full flex flex-col gap-2");
+        const pool = h("div", "w-full flex flex-col gap-2");
+        const actions = h("div", "w-full flex flex-col items-center gap-2");
+        function paint() {
+            slots.replaceChildren(); pool.replaceChildren(); actions.replaceChildren();
+            for (let k = 0; k < n; k++) {
+                const row = h("div", "flex items-stretch gap-2");
+                row.appendChild(h("div", "w-10 flex items-center justify-center font-black text-xl text-cyan-300 bg-slate-900 border-2 border-cyan-500/40", String(k + 1)));
+                if (k < seq.length) {
+                    const t = tile(q.shown[seq[k]], "flex-1 bg-cyan-800 border-cyan-300 cursor-pointer hover:bg-cyan-700 q-pop");
+                    t.title = "Kliknij, żeby zdjąć";
+                    t.addEventListener("click", function () { seq.splice(k, 1); paint(); });
+                    row.appendChild(t);
+                } else {
+                    row.appendChild(h("div", "flex-1 min-h-[2.75rem] border-2 border-dashed border-slate-600 bg-slate-900/50"));
+                }
+                slots.appendChild(row);
+            }
+            q.shown.forEach(function (text, i) {
+                if (seq.indexOf(i) !== -1) return;
+                const t = tile(text, "bg-slate-700 border-slate-400 cursor-pointer hover:bg-slate-600 active:scale-[.98]");
+                t.addEventListener("click", function () { seq.push(i); paint(); });
+                pool.appendChild(t);
+            });
+            if (pool.children.length) wrap.insertBefore(pool, actions); // pozostaje w tym samym miejscu
+            actions.appendChild(okBar("SPRAWDŹ", seq.length === n, function () { submit({ seq: seq.slice() }); }));
+            if (seq.length) {
+                const clr = h("button", "text-xs font-mono text-slate-400 hover:text-white underline cursor-pointer", "zacznij od nowa");
+                clr.addEventListener("click", function () { seq.length = 0; paint(); });
+                actions.appendChild(clr);
+            }
+        }
+        wrap.appendChild(h("div", "text-xs font-mono text-slate-400 text-center", "Klikaj kafelki po kolei - najpierw to, co jest pierwsze. Kliknięcie ułożonego kafelka zdejmuje go."));
+        wrap.appendChild(slots);
+        wrap.appendChild(pool);
+        wrap.appendChild(actions);
+        paint();
+        return wrap;
+    }
+
+    function buildMatch(q, live) {
+        const n = q.left.length;
+        const wrap = h("div", "w-full flex flex-col gap-3");
+        if (!live) {
+            const cols = h("div", "w-full grid grid-cols-2 gap-3");
+            const L = h("div", "flex flex-col gap-2"), R = h("div", "flex flex-col gap-2");
+            q.left.forEach(function (t) { L.appendChild(tile(t, "bg-sky-900 border-sky-500/60")); });
+            q.right.forEach(function (t) { R.appendChild(tile(t, "bg-slate-800 border-slate-600")); });
+            cols.appendChild(L); cols.appendChild(R); wrap.appendChild(cols);
+            return wrap;
+        }
+        const link = []; for (let i = 0; i < n; i++) link.push(-1);
+        let sel = null;
+        const cols = h("div", "w-full grid grid-cols-2 gap-3");
+        const actions = h("div", "w-full flex flex-col items-center");
+        function rightOwner(j) { return link.indexOf(j); }
+        function paint() {
+            cols.replaceChildren(); actions.replaceChildren();
+            const L = h("div", "flex flex-col gap-2"), R = h("div", "flex flex-col gap-2");
+            q.left.forEach(function (t, i) {
+                const on = sel === i;
+                const el = tile(t, "relative cursor-pointer " + (on ? "bg-sky-600 border-white" : "bg-sky-900 border-sky-500/60 hover:bg-sky-800"));
+                if (link[i] !== -1) el.appendChild(h("span", "absolute right-1 top-1 w-4 h-4 rounded-full " + PAIR_COLORS[i % PAIR_COLORS.length]));
+                el.addEventListener("click", function () { sel = (sel === i) ? null : i; paint(); });
+                L.appendChild(el);
+            });
+            q.right.forEach(function (t, j) {
+                const owner = rightOwner(j);
+                const el = tile(t, "relative cursor-pointer " + (sel !== null ? "bg-slate-700 border-cyan-300 hover:bg-slate-600" : "bg-slate-800 border-slate-600 hover:bg-slate-700"));
+                if (owner !== -1) el.appendChild(h("span", "absolute right-1 top-1 w-4 h-4 rounded-full " + PAIR_COLORS[owner % PAIR_COLORS.length]));
+                el.addEventListener("click", function () {
+                    if (sel === null) { if (owner !== -1) { link[owner] = -1; paint(); } return; }
+                    if (owner !== -1) link[owner] = -1;
+                    link[sel] = j;
+                    // po połączeniu wybierz następny jeszcze niepołączony element z lewej
+                    const next = link.indexOf(-1);
+                    sel = next === -1 ? null : next;
+                    paint();
+                });
+                R.appendChild(el);
+            });
+            cols.appendChild(L); cols.appendChild(R);
+            actions.appendChild(okBar("SPRAWDŹ", link.indexOf(-1) === -1, function () { submit({ m: link.slice() }); }));
+        }
+        wrap.appendChild(h("div", "text-xs font-mono text-slate-400 text-center", "Kliknij element po lewej, a potem pasujący do niego po prawej. Takie same kolorowe kropki = pary."));
+        wrap.appendChild(cols); wrap.appendChild(actions);
+        sel = 0; paint();
+        return wrap;
+    }
+
+    function buildSort(q, live) {
+        const n = q.shown.length;
+        const wrap = h("div", "w-full flex flex-col gap-3");
+        if (!live) {
+            const pool = h("div", "w-full grid gap-2 grid-cols-1 md:grid-cols-2");
+            q.shown.forEach(function (t) { pool.appendChild(tile(t, "bg-slate-800 border-slate-600")); });
+            const bins = h("div", "w-full grid grid-cols-2 gap-3");
+            q.bins.forEach(function (b, i) { bins.appendChild(h("div", "px-3 py-3 text-center font-black text-base md:text-xl text-white " + (i === 0 ? "bg-emerald-700" : "bg-rose-700"), b)); });
+            wrap.appendChild(pool); wrap.appendChild(bins);
+            return wrap;
+        }
+        const asg = []; for (let i = 0; i < n; i++) asg.push(-1);
+        let sel = null;
+        const pool = h("div", "w-full grid gap-2 grid-cols-1 md:grid-cols-2");
+        const bins = h("div", "w-full grid grid-cols-2 gap-3");
+        const actions = h("div", "w-full flex flex-col items-center");
+        function paint() {
+            pool.replaceChildren(); bins.replaceChildren(); actions.replaceChildren();
+            q.shown.forEach(function (t, i) {
+                if (asg[i] !== -1) return;
+                const el = tile(t, "cursor-pointer " + (sel === i ? "bg-cyan-700 border-white" : "bg-slate-700 border-slate-400 hover:bg-slate-600"));
+                el.addEventListener("click", function () { sel = (sel === i) ? null : i; paint(); });
+                pool.appendChild(el);
+            });
+            if (!pool.children.length) pool.appendChild(h("div", "text-center text-sm font-mono text-emerald-300 py-2", "Wszystko rozłożone! Możesz sprawdzić."));
+            [0, 1].forEach(function (b) {
+                const col = h("div", "flex flex-col gap-2 min-h-[6rem] p-2 border-2 " + (b === 0 ? "border-emerald-500/60 bg-emerald-950/30" : "border-rose-500/60 bg-rose-950/30"));
+                const head = h("button", "px-2 py-3 text-center font-black text-sm md:text-lg text-white cursor-pointer active:scale-95 " + (b === 0 ? "bg-emerald-700 hover:bg-emerald-600" : "bg-rose-700 hover:bg-rose-600") + (sel !== null ? " ring-4 ring-white/70" : ""), q.bins[b]);
+                head.addEventListener("click", function () { if (sel === null) return; asg[sel] = b; sel = null; paint(); });
+                col.appendChild(head);
+                q.shown.forEach(function (t, i) {
+                    if (asg[i] !== b) return;
+                    const el = tile(t, "cursor-pointer text-sm md:text-base bg-slate-800 border-slate-500 hover:bg-slate-700 q-pop");
+                    el.title = "Kliknij, żeby cofnąć";
+                    el.addEventListener("click", function () { asg[i] = -1; paint(); });
+                    col.appendChild(el);
+                });
+                bins.appendChild(col);
+            });
+            actions.appendChild(okBar("SPRAWDŹ", asg.indexOf(-1) === -1, function () { submit({ b: asg.slice() }); }));
+        }
+        wrap.appendChild(h("div", "text-xs font-mono text-slate-400 text-center", "Kliknij element, a potem koszyk, do którego pasuje. Kliknięcie elementu w koszyku cofa go."));
+        wrap.appendChild(pool); wrap.appendChild(bins); wrap.appendChild(actions);
+        paint();
+        return wrap;
+    }
+
+    function buildEstimate(q, live) {
+        const wrap = h("div", "w-full max-w-xl flex flex-col items-center gap-3");
+        const fmt = function (v) { return Number(v).toLocaleString("pl-PL"); };
+        const val = h("div", "text-5xl md:text-7xl font-black text-cyan-300 tabular-nums text-center", fmt(Math.round((q.min + q.max) / 2 / q.step) * q.step));
+        wrap.appendChild(val);
+        if (q.unit) wrap.appendChild(h("div", "text-sm font-mono text-slate-400 uppercase tracking-widest -mt-2", q.unit));
+        if (!live) {
+            wrap.appendChild(h("div", "text-sm font-mono text-slate-400", "Zakres: " + fmt(q.min) + " - " + fmt(q.max)));
+            val.textContent = "?";
+            return wrap;
+        }
+        const r = document.createElement("input");
+        r.type = "range"; r.min = q.min; r.max = q.max; r.step = q.step; r.value = Math.round((q.min + q.max) / 2 / q.step) * q.step;
+        r.addEventListener("input", function () { val.textContent = fmt(r.value); });
+        wrap.appendChild(r);
+        const mm = h("div", "w-full flex justify-between text-xs font-mono text-slate-500");
+        mm.appendChild(h("span", "", fmt(q.min))); mm.appendChild(h("span", "", fmt(q.max)));
+        wrap.appendChild(mm);
+        wrap.appendChild(okBar("SPRAWDŹ", true, function () { submit({ v: Number(r.value) }); }));
+        return wrap;
+    }
+
+    function buildBody(q, live) {
+        if (q.type === "choice") return buildChoice(q, live);
+        if (q.type === "order") return buildOrder(q, live);
+        if (q.type === "match") return buildMatch(q, live);
+        if (q.type === "sort") return buildSort(q, live);
+        return buildEstimate(q, live);
+    }
+
+    // ------------------------------------------------------------------ poprawna odpowiedź (po pytaniu)
+    function buildCorrect(q, rv) {
+        const box = h("div", "w-full flex flex-col gap-2");
+        const fmt = function (v) { return Number(v).toLocaleString("pl-PL"); };
+        if (q.type === "choice") {
+            const grid = h("div", "w-full grid gap-2 grid-cols-1 sm:grid-cols-2");
+            const maxd = rv.dist ? Math.max.apply(null, rv.dist.concat([1])) : 1;
+            q.options.forEach(function (opt, i) {
+                const good = i === rv.correct;
+                const el = h("div", "relative px-3 py-3 border-2 font-bold text-base md:text-lg flex flex-col gap-1 " +
+                    (good ? "bg-emerald-800 border-emerald-300 text-white" : "bg-slate-900 border-slate-700 text-slate-400"));
+                const top = h("div", "flex items-center gap-2");
+                top.appendChild(h("span", "flex-shrink-0 w-6 text-center", good ? "✓" : "✗"));
+                top.appendChild(h("span", "flex-1 break-words", opt));
+                if (rv.dist) top.appendChild(h("span", "font-mono text-sm tabular-nums", String(rv.dist[i])));
+                el.appendChild(top);
+                if (rv.dist) {
+                    const bar = h("div", "h-1.5 bg-black/30");
+                    bar.appendChild(h("div", "h-full " + (good ? "bg-emerald-300" : "bg-slate-500"))).style.width = (rv.dist[i] / maxd * 100) + "%";
+                    el.appendChild(bar);
+                }
+                if (mine && mine.i === i && !IS_ADMIN) el.appendChild(h("div", "text-[11px] font-mono text-pink-300", "twoja odpowiedź"));
+                grid.appendChild(el);
+            });
+            box.appendChild(grid);
+        } else if (q.type === "order") {
+            rv.correct.forEach(function (idx, k) {
+                const row = h("div", "flex items-stretch gap-2");
+                row.appendChild(h("div", "w-10 flex items-center justify-center font-black text-xl text-emerald-300 bg-slate-900 border-2 border-emerald-500/50", String(k + 1)));
+                row.appendChild(tile(q.shown[idx], "flex-1 bg-emerald-900 border-emerald-400"));
+                box.appendChild(row);
+            });
+        } else if (q.type === "match") {
+            q.left.forEach(function (l, i) {
+                const row = h("div", "grid grid-cols-2 gap-2");
+                row.appendChild(tile(l, "bg-sky-900 border-sky-500/60"));
+                row.appendChild(tile(q.right[rv.correct[i]], "bg-emerald-900 border-emerald-400"));
+                box.appendChild(row);
+            });
+        } else if (q.type === "sort") {
+            const cols = h("div", "w-full grid grid-cols-2 gap-3");
+            [0, 1].forEach(function (b) {
+                const col = h("div", "flex flex-col gap-2 p-2 border-2 " + (b === 0 ? "border-emerald-500/60" : "border-rose-500/60"));
+                col.appendChild(h("div", "px-2 py-2 text-center font-black text-sm md:text-lg text-white " + (b === 0 ? "bg-emerald-700" : "bg-rose-700"), q.bins[b]));
+                q.shown.forEach(function (t, i) { if (rv.correct[i] === b) col.appendChild(tile(t, "text-sm md:text-base bg-slate-800 border-slate-500")); });
+                cols.appendChild(col);
+            });
+            box.appendChild(cols);
+        } else {
+            const big = h("div", "text-center");
+            big.appendChild(h("div", "text-xs font-mono text-slate-400 uppercase tracking-widest", "Poprawna odpowiedź"));
+            big.appendChild(h("div", "text-5xl md:text-7xl font-black text-emerald-300 tabular-nums", fmt(rv.correct) + (q.unit ? " " : "")));
+            if (q.unit) big.lastChild.appendChild(h("span", "text-xl md:text-3xl text-emerald-200", q.unit));
+            if (mine && mine.v !== undefined && !IS_ADMIN) big.appendChild(h("div", "text-base font-mono text-pink-300", "Twoja odpowiedź: " + fmt(mine.v)));
+            box.appendChild(big);
+        }
+        return box;
+    }
+
+    function standingsTable(list, title, opts) {
+        opts = opts || {};
+        const wrap = h("div", "w-full max-w-xl flex flex-col gap-1");
+        if (title) wrap.appendChild(h("div", "text-sm font-mono text-cyan-400 uppercase tracking-[0.3em] text-center pb-1", title));
+        list.forEach(function (e, i) {
+            const me = !IS_ADMIN && MY_NAME && e.username === MY_NAME;
+            const row = h("div", "flex items-center gap-3 px-3 py-1.5 bg-slate-900/80 border font-mono q-rise " + (me ? "border-pink-400" : "border-slate-700"));
+            row.style.animationDelay = (i * 60) + "ms";
+            row.appendChild(h("span", "w-8 text-right font-black text-slate-400", e.place + "."));
+            row.appendChild(h("span", "flex-1 min-w-0 truncate font-bold " + (me ? "text-pink-300" : "text-cyan-100"), e.username));
+            if (opts.delta && e.delta) row.appendChild(h("span", "text-xs text-emerald-300 tabular-nums", "+" + e.delta));
+            if (opts.correct && e.correct !== undefined) row.appendChild(h("span", "hidden sm:block text-[11px] text-slate-500", e.correct + "/" + opts.correct + " ✓"));
+            row.appendChild(h("span", "font-black text-amber-300 tabular-nums", e.total + " pkt"));
+            wrap.appendChild(row);
+        });
+        return wrap;
+    }
+    function topPlusMe(list, n) {
+        let out = list.slice(0, n);
+        if (!IS_ADMIN && MY_NAME && !out.some(function (e) { return e.username === MY_NAME; })) {
+            const me = list.filter(function (e) { return e.username === MY_NAME; })[0];
+            if (me) out = out.concat([me]);
+        }
+        return out;
+    }
+
+    function adminBtn(text, cls, fn) {
+        const b = h("button", "h-11 px-6 font-mono font-bold text-sm tracking-wider border cursor-pointer active:scale-95 cyber-button " + cls, text);
+        b.addEventListener("click", fn);
+        return b;
+    }
+    const GREEN = "bg-emerald-950/80 hover:bg-emerald-900 text-emerald-200 border-emerald-500/60";
+    const AMBER = "bg-amber-950/70 hover:bg-amber-900 text-amber-200 border-amber-500/60";
+    const SLATE = "bg-slate-900 hover:bg-slate-800 text-slate-300 border-slate-600";
+
+    let abortArmed = false, abortTimer = null;
+    function abortButton() {
+        const b = adminBtn("ZAKOŃCZ QUIZ", SLATE, function () {
+            if (!abortArmed) {
+                abortArmed = true; b.textContent = "NA PEWNO? KLIKNIJ JESZCZE RAZ";
+                abortTimer = setTimeout(function () { abortArmed = false; b.textContent = "ZAKOŃCZ QUIZ"; }, 3500);
+                return;
+            }
+            clearTimeout(abortTimer); abortArmed = false;
+            wsSend({ action: "QUIZ_RESET" });
+        });
+        return b;
+    }
+
+    // ------------------------------------------------------------------ widoki
+    function viewLobby() {
+        const box = h("div", "w-full max-w-xl flex flex-col items-center gap-4 py-4");
+        box.appendChild(h("div", "q-float text-6xl", "🤖"));
+        box.appendChild(h("h2", "text-3xl md:text-5xl font-black text-cyan-400 tracking-wider uppercase text-center", "Quiz Robotów"));
+        if (!IS_ADMIN) {
+            box.appendChild(h("p", "text-slate-300 font-mono text-sm md:text-base text-center max-w-md", "Sprawdź, ile już wiesz o sztucznej inteligencji! Będą pytania, układanki i zgadywanie. Im szybciej i dokładniej, tym więcej punktów."));
+            box.appendChild(h("div", "text-pink-300 font-mono font-bold animate-pulse", "Czekamy na start…"));
+            return box;
+        }
+        box.appendChild(h("p", "text-slate-400 font-mono text-sm text-center", "Pytania, układanki, parowanie i zgadywanie liczb. Pytania możesz zmienić w pliku quiz_questions.py."));
+        const max = Math.max(1, st.bank_size || 1);
+        if (!cfg.touched || cfg.count > max) cfg.count = max;   // domyślnie wszystkie pytania
+        const row = h("div", "flex items-center gap-3 font-mono");
+        row.appendChild(h("span", "text-slate-400 uppercase tracking-widest text-xs", "Ile pytań?"));
+        const minus = h("button", "w-10 h-10 border border-cyan-500/50 bg-slate-900 hover:bg-slate-800 text-cyan-300 text-2xl font-black cursor-pointer active:scale-95", "-");
+        const num = h("span", "text-4xl font-black text-white w-16 text-center tabular-nums", String(cfg.count));
+        const plus = h("button", "w-10 h-10 border border-cyan-500/50 bg-slate-900 hover:bg-slate-800 text-cyan-300 text-2xl font-black cursor-pointer active:scale-95", "+");
+        minus.addEventListener("click", function () { cfg.touched = true; cfg.count = Math.max(1, cfg.count - 1); num.textContent = cfg.count; });
+        plus.addEventListener("click", function () { cfg.touched = true; cfg.count = Math.min(max, cfg.count + 1); num.textContent = cfg.count; });
+        row.appendChild(minus); row.appendChild(num); row.appendChild(plus);
+        row.appendChild(h("span", "text-slate-500 text-xs", "z " + max));
+        box.appendChild(row);
+        const lab = h("label", "inline-flex items-center gap-2 font-mono text-xs text-slate-300 cursor-pointer select-none");
+        const chk = document.createElement("input"); chk.type = "checkbox"; chk.checked = cfg.shuffle; chk.className = "accent-cyan-400 w-4 h-4";
+        chk.addEventListener("change", function () { cfg.shuffle = chk.checked; });
+        lab.appendChild(chk); lab.appendChild(document.createTextNode(" losowa kolejność pytań"));
+        box.appendChild(lab);
+        box.appendChild(adminBtn("ROZPOCZNIJ QUIZ", GREEN + " w-full max-w-md !h-14 !text-base", function () {
+            wsSend({ action: "QUIZ_START", count: cfg.count, shuffle: cfg.shuffle });
+        }));
+        const pc = h("div", "text-[11px] font-mono text-cyan-500/70 uppercase tracking-widest", "Uczestnicy online: ");
+        pc.appendChild(h("span", "text-white", String(progress.total)));
+        box.appendChild(pc);
+        return box;
+    }
+
+    function viewBetween() {
+        const box = h("div", "w-full max-w-xl flex flex-col items-center gap-4 py-6");
+        box.appendChild(h("h2", "text-3xl md:text-4xl font-black text-cyan-400 uppercase text-center", "Krótka przerwa"));
+        const list = rankScores(st.scores);
+        if (list.length) box.appendChild(standingsTable(topPlusMe(list, 5), "Ranking"));
+        if (IS_ADMIN) {
+            const bar = h("div", "flex flex-wrap justify-center gap-3");
+            bar.appendChild(adminBtn("NASTĘPNE PYTANIE (" + (st.q_index + 2) + " Z " + st.q_total + ")", GREEN, function () { wsSend({ action: "QUIZ_NEXT" }); }));
+            if (st.q_index >= 0) bar.appendChild(adminBtn("POKAŻ RANKING KOŃCOWY", AMBER, function () { wsSend({ action: "QUIZ_FINAL" }); }));
+            bar.appendChild(abortButton());
+            box.appendChild(bar);
+        } else {
+            box.appendChild(h("div", "text-slate-400 font-mono text-sm", "Za chwilę kolejne pytanie…"));
+        }
+        return box;
+    }
+
+    function viewPrepare() {
+        const q = st.question;
+        const box = h("div", "w-full flex flex-col items-center gap-3 py-6");
+        box.appendChild(h("div", "text-sm md:text-base font-mono text-pink-400 uppercase tracking-[0.3em]", "Pytanie " + (st.q_index + 1) + " z " + st.q_total));
+        box.appendChild(h("div", "text-3xl md:text-5xl font-black text-white text-center", typeLabel(q)));
+        if (q.double) box.appendChild(h("div", "q-pop px-4 py-1 bg-amber-400 text-black font-black text-xl md:text-3xl tracking-widest", "PODWÓJNE PUNKTY!"));
+        const c = h("div", "text-[8rem] md:text-[10rem] leading-none font-black text-pink-400 drop-shadow-[0_0_30px_rgba(236,72,153,0.6)] tabular-nums", "3");
+        tickRefs = { count: c };
+        box.appendChild(c);
+        return box;
+    }
+
+    function headerBar(q) {
+        const head = h("div", "w-full flex flex-col gap-2");
+        const top = h("div", "w-full flex items-center justify-between gap-3");
+        top.appendChild(h("div", "text-xs md:text-sm font-mono text-pink-400 uppercase tracking-[0.2em]", "Pytanie " + (st.q_index + 1) + " z " + st.q_total + " · " + typeLabel(q)));
+        if (q.double) top.appendChild(h("div", "px-2 py-0.5 bg-amber-400 text-black font-black text-xs tracking-widest", "x2 PKT"));
+        head.appendChild(top);
+        const bar = h("div", "w-full flex items-center gap-3");
+        const track = h("div", "flex-1 h-4 bg-slate-800 border border-cyan-500/30");
+        const fill = h("div", "h-full bg-cyan-400"); fill.style.width = "100%"; fill.style.transition = "width .25s linear";
+        track.appendChild(fill);
+        const time = h("div", "font-mono font-black text-2xl md:text-3xl text-cyan-300 tabular-nums w-16 text-right", "");
+        bar.appendChild(track); bar.appendChild(time);
+        head.appendChild(bar);
+        tickRefs = { fill: fill, time: time, secs: q.seconds };
+        return head;
+    }
+
+    function viewQuestion() {
+        const q = st.question;
+        const box = h("div", "w-full flex flex-col items-center gap-4");
+        box.appendChild(headerBar(q));
+        box.appendChild(h("div", "w-full text-2xl md:text-4xl font-black text-white text-center leading-tight break-words", q.prompt));
+        if (IS_ADMIN) {
+            box.appendChild(buildBody(q, false));
+            const bar = h("div", "flex flex-wrap items-center justify-center gap-3 font-mono text-xs");
+            const pr = h("span", "px-3 h-9 inline-flex items-center border border-cyan-500/30 bg-cyan-950/60 text-cyan-300 font-bold uppercase tracking-wider", "ODPOWIEDZIAŁO: " + progress.answered + " / " + progress.total);
+            pr.id = "qProgress";
+            bar.appendChild(pr);
+            bar.appendChild(adminBtn("ZAKOŃCZ PYTANIE", AMBER + " !h-9 !px-4 !text-xs", function () { wsSend({ action: "QUIZ_END_Q" }); }));
+            bar.appendChild(abortButton());
+            box.appendChild(bar);
+        } else if (answered) {
+            const w = h("div", "w-full max-w-xl flex flex-col items-center gap-2 py-8");
+            w.appendChild(h("div", "text-6xl q-pop", "✓"));
+            w.appendChild(h("div", "text-2xl font-black text-emerald-300", "Odpowiedź przyjęta!"));
+            w.appendChild(h("div", "text-slate-400 font-mono text-sm animate-pulse", "Czekamy na pozostałych…"));
+            box.appendChild(w);
+        } else {
+            box.appendChild(buildBody(q, true));
+        }
+        return box;
+    }
+
+    function viewReveal() {
+        const q = st.question, rv = st.reveal;
+        const box = h("div", "w-full flex flex-col items-center gap-4");
+        box.appendChild(h("div", "text-xs md:text-sm font-mono text-pink-400 uppercase tracking-[0.2em]", "Pytanie " + (st.q_index + 1) + " z " + st.q_total + " · poprawna odpowiedź"));
+        box.appendChild(h("div", "w-full text-xl md:text-3xl font-black text-white text-center leading-tight break-words", q.prompt));
+
+        const list = st.standings || [];
+        const me = (!IS_ADMIN && MY_NAME) ? list.filter(function (e) { return e.username === MY_NAME; })[0] : null;
+        const res = (!IS_ADMIN && MY_NAME && rv.results) ? rv.results[MY_NAME] : null;
+        if (!IS_ADMIN) {
+            let cls, big, sub = null;
+            if (!res || res.none) { cls = "bg-slate-800 border-slate-500 text-slate-200"; big = "Nie zdążyłeś odpowiedzieć"; }
+            else if (res.ok) { cls = "bg-emerald-900/70 border-emerald-400 text-emerald-200"; big = "✓ Dobrze! +" + res.p + " pkt"; }
+            else if (res.f > 0) { cls = "bg-amber-900/60 border-amber-400 text-amber-200"; big = "Prawie! +" + res.p + " pkt"; sub = "Poprawność: " + Math.round(res.f * 100) + "%"; }
+            else { cls = "bg-rose-900/60 border-rose-400 text-rose-200"; big = "✗ Tym razem nie wyszło"; }
+            const b = h("div", "q-pop w-full max-w-xl px-4 py-3 border-2 text-center " + cls);
+            b.appendChild(h("div", "text-2xl md:text-4xl font-black", big));
+            if (sub) b.appendChild(h("div", "text-sm font-mono", sub));
+            if (me) b.appendChild(h("div", "text-sm md:text-base font-mono text-slate-200", "Jesteś na " + me.place + ". miejscu (" + me.total + " pkt)"));
+            box.appendChild(b);
+        } else {
+            box.appendChild(h("div", "text-base md:text-xl font-mono text-cyan-300", "Poprawnie odpowiedziało: " + rv.right + " z " + rv.players));
+        }
+
+        box.appendChild(buildCorrect(q, rv));
+        if (rv.explain) {
+            const ex = h("div", "w-full max-w-2xl px-4 py-3 bg-cyan-950/40 border border-cyan-500/40 text-cyan-100 text-sm md:text-base");
+            ex.appendChild(h("span", "font-black text-cyan-300", "Warto wiedzieć: "));
+            ex.appendChild(document.createTextNode(rv.explain));
+            box.appendChild(ex);
+        }
+        if (list.length) box.appendChild(standingsTable(topPlusMe(list, 5), "Ranking", { delta: true }));
+
+        if (IS_ADMIN) {
+            const bar = h("div", "flex flex-wrap justify-center gap-3 pt-2");
+            if (st.q_index + 1 < st.q_total) bar.appendChild(adminBtn("NASTĘPNE PYTANIE (" + (st.q_index + 2) + " Z " + st.q_total + ")", GREEN, function () { wsSend({ action: "QUIZ_NEXT" }); }));
+            else bar.appendChild(adminBtn("POKAŻ RANKING KOŃCOWY", AMBER, function () { wsSend({ action: "QUIZ_NEXT" }); }));
+            if (st.q_index + 1 < st.q_total) bar.appendChild(adminBtn("RANKING TERAZ", AMBER, function () { wsSend({ action: "QUIZ_FINAL" }); }));
+            bar.appendChild(abortButton());
+            box.appendChild(bar);
+        }
+        return box;
+    }
+
+    const MEDAL = {
+        1: { ring: "border-amber-400 shadow-[0_0_32px_rgba(251,191,36,0.5)]", badge: "bg-amber-400 text-black", text: "text-amber-300", em: "🥇" },
+        2: { ring: "border-slate-300 shadow-[0_0_22px_rgba(203,213,225,0.35)]", badge: "bg-slate-300 text-black", text: "text-slate-200", em: "🥈" },
+        3: { ring: "border-orange-400 shadow-[0_0_22px_rgba(251,146,60,0.4)]", badge: "bg-orange-400 text-black", text: "text-orange-300", em: "🥉" }
+    };
+    function confetti() {
+        const wrap = h("div", "fixed inset-0 pointer-events-none z-[55] overflow-hidden");
+        const colors = ["#22d3ee", "#f472b6", "#fbbf24", "#34d399", "#a78bfa", "#fb923c"];
+        for (let i = 0; i < 80; i++) {
+            const c = h("div", "q-confetti");
+            c.style.left = (Math.random() * 100) + "%";
+            c.style.background = colors[i % colors.length];
+            c.style.animationDuration = (2.6 + Math.random() * 2.4) + "s";
+            c.style.animationDelay = (Math.random() * 0.9) + "s";
+            wrap.appendChild(c);
+        }
+        document.body.appendChild(wrap);
+        setTimeout(function () { wrap.remove(); }, 6500);
+    }
+
+    let confettiFor = -1;
+    function viewFinal() {
+        const fin = st.final || { entries: [], q_total: 0 };
+        const entries = fin.entries || [];
+        const box = h("div", "w-full flex flex-col items-center gap-5");
+        box.appendChild(h("div", "text-xs font-mono text-pink-400/80 uppercase tracking-[0.3em]", "Po " + fin.q_total + (fin.q_total === 1 ? " pytaniu" : " pytaniach")));
+        box.appendChild(h("div", "text-3xl md:text-5xl font-black text-white text-center uppercase tracking-wider", "Ranking wiedzy o AI"));
+        const winners = entries.filter(function (e) { return e.place === 1; });
+        if (winners.length && entries[0].total > 0) {
+            const names = winners.map(function (e) { return e.username; });
+            box.appendChild(h("div", "text-lg md:text-2xl font-black text-cyan-300 text-center",
+                (names.length > 1 ? "Wygrywają razem: " : "Wygrywa ") + (names.length <= 3 ? names.join(", ") : names.slice(0, 3).join(", ") + " i jeszcze " + (names.length - 3)) + "!"));
+        }
+        const mine = (!IS_ADMIN && MY_NAME) ? entries.filter(function (e) { return e.username === MY_NAME; })[0] : null;
+        if (mine) {
+            const shared = entries.filter(function (x) { return x.place === mine.place && x.username !== MY_NAME; }).length;
+            const mb = h("div", "w-full max-w-2xl bg-pink-950/40 border border-pink-500/50 px-4 py-3 text-center");
+            mb.appendChild(h("div", "text-xl md:text-3xl font-black text-pink-300", "Twoje miejsce: " + mine.place + (shared ? " (remis!)" : "") + " z " + entries.length + " - " + mine.total + " pkt"));
+            mb.appendChild(h("div", "text-sm font-mono text-slate-300", "Całkowicie poprawnych odpowiedzi: " + mine.correct + " z " + fin.q_total));
+            box.appendChild(mb);
+        }
+        // podium: wiersze miejsc 1-3 (z remisami)
+        const tiers = [];
+        entries.filter(function (e) { return e.place <= 3; }).forEach(function (e) {
+            let t = tiers[tiers.length - 1];
+            if (!t || t.place !== e.place) { t = { place: e.place, list: [] }; tiers.push(t); }
+            t.list.push(e);
+        });
+        let d = 0;
+        tiers.forEach(function (t) {
+            const m = MEDAL[t.place];
+            const row = h("div", "w-full flex flex-col items-center gap-2");
+            row.appendChild(h("div", "font-mono font-black tracking-widest uppercase text-lg " + m.text, m.em + " " + t.place + ". miejsce" + (t.list.length > 1 ? " - remis! (" + t.list.length + " os.)" : "")));
+            const cards = h("div", "w-full flex flex-wrap justify-center gap-3");
+            t.list.forEach(function (e) {
+                const me = !IS_ADMIN && MY_NAME && e.username === MY_NAME;
+                const w = h("div", "q-pop");
+                w.style.animationDelay = (d++ * 140) + "ms";
+                w.style.width = "min(100%, " + (t.place === 1 ? "20rem" : "16rem") + ")";
+                const card = h("div", "bg-slate-900/90 border-2 px-4 py-3 text-center " + m.ring + (me ? " outline outline-2 outline-pink-400 outline-offset-2" : ""));
+                card.appendChild(h("div", "font-mono font-bold truncate " + m.text + (t.place === 1 ? " text-xl md:text-2xl" : " text-lg"), e.username));
+                card.appendChild(h("div", "font-black tabular-nums text-amber-300 " + (t.place === 1 ? "text-5xl" : "text-4xl"), e.total + " pkt"));
+                card.appendChild(h("div", "text-xs font-mono text-slate-400", e.correct + " z " + fin.q_total + " w pełni poprawnie"));
+                w.appendChild(card);
+                cards.appendChild(w);
+            });
+            row.appendChild(cards);
+            box.appendChild(row);
+        });
+        const rest = entries.filter(function (e) { return e.place > 3; });
+        if (rest.length) box.appendChild(standingsTable(rest, "Pozostali", { correct: fin.q_total }));
+        if (IS_ADMIN) {
+            const bar = h("div", "flex gap-3 pt-2");
+            bar.appendChild(adminBtn("NOWY QUIZ", GREEN, function () { wsSend({ action: "QUIZ_RESET" }); }));
+            box.appendChild(bar);
+        }
+        if (confettiFor !== st.qid + 1000 && entries.length && entries[0].total > 0) { confettiFor = st.qid + 1000; confetti(); }
+        return box;
+    }
+
+    // ------------------------------------------------------------------ rysowanie widoku
+    function render() {
+        const key = st.phase + "|" + st.qid + "|" + answered + "|" + (st.final ? "f" : "") + "|" + (IS_ADMIN ? progress.total : "") + "|" + st.bank_size;
+        if (key === lastKey) return;
+        lastKey = key;
+        tickRefs = {};
+        let v;
+        if (st.phase === "prepare" && st.question) v = viewPrepare();
+        else if (st.phase === "question" && st.question) v = viewQuestion();
+        else if (st.phase === "reveal" && st.question && st.reveal) v = viewReveal();
+        else if (st.phase === "between") v = viewBetween();
+        else if (st.phase === "final") v = viewFinal();
+        else v = viewLobby();
+        main.replaceChildren(v);
+        tick();
+    }
+
+    function tick() {
+        if (!root.isConnected) { clearInterval(tickTimer); return; }
+        const ms = remainingMs();
+        if (st.phase === "prepare" && tickRefs.count) {
+            const s = Math.max(1, Math.ceil(ms / 1000));
+            if (String(s) !== tickRefs.count.textContent) {
+                tickRefs.count.textContent = String(s);
+                tickRefs.count.classList.remove("q-pop"); void tickRefs.count.offsetWidth; tickRefs.count.classList.add("q-pop");
+            }
+        } else if (st.phase === "question" && tickRefs.fill) {
+            const s = Math.ceil(ms / 1000);
+            tickRefs.time.textContent = String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+            const frac = Math.max(0, Math.min(1, ms / (tickRefs.secs * 1000)));
+            tickRefs.fill.style.width = (frac * 100).toFixed(1) + "%";
+            const urgent = s <= 5;
+            tickRefs.fill.className = "h-full " + (urgent ? "bg-pink-500 animate-pulse" : frac <= 0.33 ? "bg-amber-400" : "bg-cyan-400");
+            tickRefs.time.className = "font-mono font-black text-2xl md:text-3xl tabular-nums w-16 text-right " + (urgent ? "text-pink-400" : "text-cyan-300");
+        }
+    }
+    const tickTimer = setInterval(tick, 200);
+
+    function onState(d) {
+        const newQ = d.qid !== st.qid;
+        clockOffset = d.server_now * 1000 - Date.now();
+        st = d;
+        if (newQ) { answered = false; mine = null; }
+        if (d.you_answered !== undefined) answered = !!d.you_answered;
+        if (d.phase === "lobby") { answered = false; mine = null; confettiFor = -1; }
+        render();
+    }
+
+    window.handleSlideWebSocket = function (data) {
+        if (!root.isConnected) return;
+        if (data.type === "QUIZ_STATE") { onState(data); return; }
+        if (!IS_ADMIN) return;
+        if (data.type === "QUIZ_PROGRESS") {
+            const totalChanged = data.total !== progress.total;
+            progress = { answered: data.answered, total: data.total };
+            const el = $("qProgress");
+            if (el) el.textContent = "ODPOWIEDZIAŁO: " + progress.answered + " / " + progress.total;
+            if (totalChanged && st.phase === "lobby") render();
+        } else if (data.type === "QUIZ_ERROR") {
+            alert(data.message);
+        }
+    };
+
+    render();
+    wsSend({ action: "QUIZ_SYNC" });
+})();
+</script>
